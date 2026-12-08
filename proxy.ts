@@ -24,4 +24,6 @@ export async function proxy(request: NextRequest) {
   await db.auth.getUser();
   return response;
 }
-export const config = { matcher: ["/", "/market", "/api/:path*"] };
+export const config = {
+  matcher: ["/", "/market", "/portfolio", "/api/:path*"],
+};

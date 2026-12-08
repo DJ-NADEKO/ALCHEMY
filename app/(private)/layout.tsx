@@ -17,13 +17,14 @@ export default async function Layout({
         <nav>
           <Link href="/">市場概況</Link>
           <Link href="/market">銘柄詳細</Link>
+          <Link href="/portfolio">資産管理</Link>
         </nav>
         <form action={logout}>
           <button>ログアウト</button>
         </form>
       </header>
       <main>{children}</main>
-      <footer>Portfolio・AI分析・自動売買は今後の開発対象です。</footer>
+      <footer>AI分析・自動売買は今後の開発対象です。</footer>
     </>
   );
 }

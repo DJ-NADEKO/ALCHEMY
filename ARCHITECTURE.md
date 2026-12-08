@@ -1,4 +1,4 @@
-# ALCHEMY 技術設計書 v0.1-draft
+# ALCHEMY 技術設計書 v0.2-draft
 
 ## 1. 構成
 Next.js App Router / TypeScript / Tailwind CSS / shadcn/ui / Lightweight Charts / Supabase PostgreSQL・Auth / Vercel / GitHub。バージョンは実装開始時の安定版を選びlockfileで固定。将来は固定IP VPS上のGo常駐エンジンを追加する。v0.1はWebアプリのみ。
@@ -74,3 +74,16 @@ Strategyは注文候補（symbol, side, quantity, limitPrice, reason, strategyVe
 
 ## 9. 制約
 Vercelの常駐処理・cron・実行時間、Supabase容量、GMOレート制限は未確認。v0.1は画面閲覧時取得を基本とし、24時間収集は保証しない。実際のAPI疎通は開発時に確認する。
+
+## 10. v0.2 追加設計
+既存の実装構成を優先し、モノレポ化は行わない。既存001 migrationは変更せず002以降を追加。詳細は V0.2_IMPLEMENTATION.md。
+
+- PrivatePortfolioProvider は server-only / Node runtime。固定ホスト・GET許可リスト、署名生成、レスポンス検証を担当。市場Providerとは分離。
+- PortfolioService は管理者確認後に同期、台帳照合、評価計算を実施。ブラウザから取引所へ直接接続しない。
+- GET /api/portfolio/{summary,balances,executions,snapshots,cash-flows} は認証済みの本人の保存データを参照する。POST sync は許可されたGMO GETと内部DB保存、POST allocations/imports は内部DB更新を行う。全て no-store。POST は Origin を照合。
+- equity_snapshots は取得単位の残高全体・利用可能数量・評価単価・部分合計を一括保存する。最新の1行が現在残高。取引所はGMOに固定。
+- portfolio_events は約定・資金流入出・CSV開始原価を保持する。本人・出典・種別・識別子で一意。日本円の入出金に取引所IDがない場合の識別方法は docs/portfolio.md に記載。
+- ledger_entries は資産別CORE/LAB数量を追記する。最新割当との楽観ロックと同期とのDB排他を併用。portfolio_import_audit はCSVの変更前後と根拠を追記する。
+- portfolio_sync_runs: user_id, id, started_at, finished_at, status, coverage, error_code。同期の排他・期限付きロックをDBで管理。
+- 全テーブルRLS、管理者かつ本人のみSELECT、書込みはサーバー限定。RPCの公開権限を明示的に剥奪。service role利用前に管理者確認。
+- numeric/decimal文字列、UTC保存/JST表示。Privateデータの共有キャッシュ禁止。同期の途中失敗で既存残高を消さない。

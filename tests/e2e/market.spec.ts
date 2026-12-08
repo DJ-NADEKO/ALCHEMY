@@ -1,10 +1,15 @@
 import { test, expect } from "@playwright/test";
 test("未認証の画面・API", async ({ request }) => {
-  for (const url of ["/", "/market"])
+  for (const url of ["/", "/market", "/portfolio"])
     expect(
       (await request.get(url, { maxRedirects: 0 })).headers().location,
     ).toBe("/login");
   for (const url of [
+    "/api/portfolio/summary",
+    "/api/portfolio/balances",
+    "/api/portfolio/snapshots",
+    "/api/portfolio/executions",
+    "/api/portfolio/cash-flows",
     "/api/health",
     "/api/market/tickers",
     "/api/market/symbols",
@@ -59,11 +64,15 @@ test("モバイル画面でログイン・更新失敗・銘柄と足の切替",
   await expect(page.getByText(/古いデータ/)).toBeVisible();
   await expect(page.getByText("¥1,234,567")).toBeVisible();
   await page.getByRole("link", { name: "銘柄詳細" }).click();
-  await page.getByLabel("銘柄", { exact: true }).selectOption("ETH");
+  await page
+    .getByRole("combobox", { name: "銘柄", exact: true })
+    .selectOption("ETH");
   const changed = page.waitForResponse((r) =>
     r.url().includes("symbol=ETH&interval=1hour"),
   );
-  await page.getByLabel("時間足").selectOption("1hour");
+  await page
+    .getByRole("combobox", { name: "時間足", exact: true })
+    .selectOption("1hour");
   await changed;
   await expect(page.locator("canvas").first()).toBeVisible();
   expect(

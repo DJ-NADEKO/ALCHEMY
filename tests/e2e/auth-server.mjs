@@ -21,18 +21,44 @@ createServer(async (req, res) => {
   if (req.url?.startsWith("/auth/v1/token") && req.method === "POST") {
     let body = "";
     for await (const chunk of req) body += chunk;
-    if (JSON.parse(body).password === "fixture-only")
+    const input = JSON.parse(body);
+    const other = input.email === "other@example.test";
+    if (
+      input.password === "fixture-only" ||
+      input.refresh_token === "test-refresh"
+    )
       return res.end(
         JSON.stringify({
-          access_token: token,
+          access_token: other ? token + "other" : token,
           token_type: "bearer",
-          expires_in: 3600,
+          expires_in: input.email === "expired@example.test" ? 1 : 3600,
           refresh_token: "test-refresh",
           user,
         }),
       );
   }
+  if (
+    req.headers.authorization === "Bearer " + token + "other" &&
+    req.url === "/auth/v1/user"
+  )
+    return res.end(
+      JSON.stringify({ ...user, id: "22222222-2222-2222-2222-222222222222" }),
+    );
   if (req.headers.authorization === "Bearer " + token) {
+    if (req.url?.startsWith("/auth/v1/logout")) {
+      res.statusCode = 204;
+      return res.end();
+    }
+    if (req.url === "/rest/v1/rpc/portfolio_state")
+      return res.end(
+        JSON.stringify({
+          events: [],
+          allocations: [],
+          snapshots: [],
+          runs: [],
+          audit: [],
+        }),
+      );
     if (req.url === "/auth/v1/user") return res.end(JSON.stringify(user));
     if (req.url === "/rest/v1/rpc/is_alchemy_admin") return res.end("true");
   }
@@ -40,4 +66,3 @@ createServer(async (req, res) => {
   res.statusCode = 401;
   res.end('{"message":"Unauthorized"}');
 }).listen(14388, "127.0.0.1");
-

@@ -129,3 +129,5 @@ a:hover {
     padding-top: 1rem;
   }
 }
+textarea{display:block;width:100%;min-height:7rem;padding:.65rem;background:#101d2d;border:1px solid #46566b;border-radius:6px;color:inherit}
+.panel p,.panel small,.panel details{overflow-wrap:anywhere}.panel summary{cursor:pointer;color:#e4c98f}

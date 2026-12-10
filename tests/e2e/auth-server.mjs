@@ -8,14 +8,17 @@ const user = {
   aud: "authenticated",
   created_at: new Date().toISOString(),
 };
-const payload = Buffer.from(
-  JSON.stringify({
-    sub: id,
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    role: "authenticated",
-  }),
-).toString("base64url");
-const token = "eyJhbGciOiJIUzI1NiJ9." + payload + ".test";
+function fixtureToken(expiresIn) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: id,
+      exp: Math.floor(Date.now() / 1000) + expiresIn,
+      role: "authenticated",
+    }),
+  ).toString("base64url");
+  return "eyJhbGciOiJIUzI1NiJ9." + payload + ".test";
+}
+const token = fixtureToken(3600);
 createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.url?.startsWith("/auth/v1/token") && req.method === "POST") {
@@ -29,7 +32,12 @@ createServer(async (req, res) => {
     )
       return res.end(
         JSON.stringify({
-          access_token: other ? token + "other" : token,
+          access_token:
+            input.email === "expired@example.test"
+              ? fixtureToken(1)
+              : other
+                ? token + "other"
+                : token,
           token_type: "bearer",
           expires_in: input.email === "expired@example.test" ? 1 : 3600,
           refresh_token: "test-refresh",

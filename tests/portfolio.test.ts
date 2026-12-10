@@ -11,6 +11,23 @@ import {
 import { event, movingAverage, valueBalances } from "../lib/portfolio/model.ts";
 import { csvPreview } from "../lib/portfolio/csv.ts";
 const q = historyQuery.parse({ unit: "fills" });
+test("成功応答の残高配列をそのまま残高パーサーに渡せる", async () => {
+  const query = historyQuery.parse({ unit: "balances" });
+  const { data } = await privateRead(
+    query,
+    "test",
+    "secret",
+    new Set(["balances"]),
+    async () =>
+      Response.json({
+        status: 0,
+        data: [{ symbol: "JPY", amount: "3", available: "2" }],
+      }),
+  );
+  assert.deepEqual(parseBalances(data), [
+    { asset: "JPY", total: "3", available: "2" },
+  ]);
+});
 test("署名固定fixture・固定ホスト・GET・再試行と権限境界", async () => {
   assert.equal(
     sign("test-secret", "1700000000000", "/v1/latestExecutions"),
@@ -28,7 +45,14 @@ test("署名固定fixture・固定ホスト・GET・再試行と権限境界", a
       ? new Response(null, { status: 429 })
       : Response.json({ status: 0, data: { list: [] } });
   };
-  await privateRead(q, "test", "secret", new Set(["fills"]), mock);
+  const history = await privateRead(
+    q,
+    "test",
+    "secret",
+    new Set(["fills"]),
+    mock,
+  );
+  assert.deepEqual(history.data, { list: [] });
   await assert.rejects(privateRead(q, "test", "secret", new Set(), mock));
   assert.equal(n, 2);
   await assert.rejects(
@@ -39,10 +63,33 @@ test("署名固定fixture・固定ホスト・GET・再試行と権限境界", a
     /EXCHANGE_AUTH/,
   );
   assert.equal(n, 3);
+  await assert.rejects(
+    privateRead(q, "test", "secret", new Set(["fills"]), async () =>
+      Response.json({
+        status: 1,
+        messages: [
+          { message_code: "ERR-5003", message_string: "fixture-only" },
+        ],
+      }),
+    ),
+    { message: "GMO_ERR_5003" },
+  );
 });
 test("完全な残高応答・部分評価・JPY額面", () => {
-  assert.throws(() =>
-    parseBalances([{ symbol: "BTC", amount: "2", available: "3" }]),
+  assert.throws(() => parseBalances(undefined), /BALANCE_DATA_MISSING/);
+  assert.throws(() => parseBalances({ list: [] }), /BALANCE_DATA_LIST/);
+  assert.throws(() => parseBalances({}), /BALANCE_DATA_EMPTY_OBJECT/);
+  assert.throws(
+    () => parseBalances({ example: [{ amount: "1" }] }),
+    /BALANCE_DATA_NESTED_ARRAY/,
+  );
+  assert.throws(
+    () => parseBalances({ example: { amount: "1", available: "1" } }),
+    /BALANCE_DATA_NESTED_ROWS/,
+  );
+  assert.throws(
+    () => parseBalances([{ symbol: "BTC", amount: "2", available: "3" }]),
+    /BALANCE_ORDER/,
   );
   const data = parseBalances([
     { symbol: "BTC", amount: "2", available: "1" },

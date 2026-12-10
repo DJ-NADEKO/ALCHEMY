@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   intervals,
+  endTime,
   type Interval,
   type Candle,
   type Asset,
@@ -10,6 +11,8 @@ import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { useRouter } from "next/navigation";
 import { Chart } from "./chart";
+import { movingAverage20 } from "../lib/technical";
+import { backtestSettings, compareStrategies } from "../lib/backtest";
 type Snapshot<T> = { data: T; fetchedAt: string; stale: boolean };
 type Quote = {
   symbol: Asset;
@@ -177,9 +180,51 @@ const labels = [
   "1か月",
 ];
 function History({ symbol, interval }: { symbol: Asset; interval: Interval }) {
+  const [settings, setSettings] = useState(backtestSettings);
+  const [period, setPeriod] = useState("all");
   const state = useMarket<Candle[]>(
     "/api/market/candles?" + new URLSearchParams({ symbol, interval }),
   );
+  const average =
+    state.value &&
+    movingAverage20(
+      state.value.data,
+      interval,
+      Date.parse(state.value.fetchedAt),
+    );
+  const asOf = Date.parse(state.value?.fetchedAt ?? "");
+  const closed =
+    state.value?.data.filter(
+      (row) => endTime(Number(row.openTime), interval) <= asOf,
+    ) ?? [];
+  const inputs =
+    period === "all" ? closed : closed.slice(-(Number(period) + 20));
+  const comparison = compareStrategies(inputs, interval, asOf, settings);
+  function exportComparison() {
+    const file = new Blob(
+      [
+        JSON.stringify(
+          {
+            symbol,
+            interval,
+            fetchedAt: state.value?.fetchedAt,
+            settings,
+            candles: inputs,
+            result: comparison,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: "application/json" },
+    );
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `alchemy-${symbol}-${interval}-backtest.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return (
     <section className="panel">
       <div className="toolbar">
@@ -189,7 +234,92 @@ function History({ symbol, interval }: { symbol: Asset; interval: Interval }) {
         </Button>
       </div>
       <Stamp {...state} />
+      {state.value && (
+        <p>
+          確定足の20本移動平均（終値）　
+          {average
+            ? average.toFixed() + " 円"
+            : "算出不可（連続する確定足が20本必要）"}
+        </p>
+      )}
       {!!state.value?.data.length && <Chart rows={state.value.data} />}
+      {state.value && (
+        <details>
+          <summary>バックテスト · 買い持ちと20本移動平均</summary>
+          <div className="filters">
+            <label>
+              比較期間
+              <select
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
+              >
+                <option value="all">取得済みの全期間</option>
+                <option value="20">直近20本</option>
+                <option value="60">直近60本</option>
+                <option value="120">直近120本</option>
+              </select>
+            </label>
+            {(
+              [
+                ["initialCash", "初期資金（円）"],
+                ["fee", "片道手数料率（0.001＝0.1%）"],
+                ["slippage", "スリッページ率（0.001＝0.1%）"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  inputMode="decimal"
+                  maxLength={24}
+                  value={settings[key]}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSettings((current) => ({ ...current, [key]: value }));
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+          {comparison ? (
+            <>
+              <p>
+                {jst(new Date(comparison.from).toISOString())} ～{" "}
+                {jst(new Date(comparison.to).toISOString())} JST
+              </p>
+              <p>
+                計算方式 v{backtestSettings.version} · 評価対象{" "}
+                {inputs.length - 20} 本
+              </p>
+              <p>
+                移動平均戦略は直前の終値が平均を上回れば保有し、下回るか同値なら現金化します。始値で仮想約定し、終値で売却費用控除後の資産を評価します。
+              </p>
+              <dl>
+                {(
+                  [
+                    ["買い持ち", comparison.hold],
+                    ["移動平均", comparison.average],
+                  ] as const
+                ).map(([name, result]) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>
+                      純損益 {result.profit} 円 · 最大下落率 {result.drawdown}%
+                      · 約定 {result.trades} 件
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <Button onClick={exportComparison}>
+                使用データと結果を保存（JSON）
+              </Button>
+            </>
+          ) : (
+            <p>
+              有効な価格を持つ連続確定足21本以上、正の初期資金、0以上1未満の費用率が必要です。
+            </p>
+          )}
+        </details>
+      )}
       {state.value?.data.length === 0 && (
         <p>指定期間のローソク足はありません。</p>
       )}

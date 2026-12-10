@@ -59,6 +59,11 @@ export function parameters(q: Query, now = Date.now()): Record<string, string> {
     ...(q.unit.startsWith("crypto") ? { symbol: q.symbol } : {}),
   };
 }
+export function isExchangeCode(value: string) {
+  return /^(?:GMO_ERR_\d{4}|GMO_HTTP_[45]\d{2}|GMO_TIMEOUT|GMO_NETWORK|GMO_RESPONSE|EXCHANGE_AUTH)$/.test(
+    value,
+  );
+}
 export async function privateRead(
   q: Query,
   key: string,
@@ -87,47 +92,98 @@ export async function privateRead(
           "API-SIGN": sign(secret, stamp, path),
         },
       });
-      if (res.status === 429 || res.status >= 500) throw Error("RETRY");
+      if (res.status === 429 || res.status >= 500)
+        throw Error("GMO_HTTP_" + res.status);
       if (!res.ok)
         throw Error(
           res.status === 401 || res.status === 403
             ? "EXCHANGE_AUTH"
-            : "EXCHANGE",
+            : "GMO_HTTP_" + res.status,
         );
+      const raw = await res.json();
+      const id = raw?.messages?.[0]?.message_code;
+      if (raw?.status !== 0 && typeof id === "string" && /^ERR-\d{4}$/.test(id))
+        throw Error("GMO_" + id.replace("-", "_"));
       const body = z
         .object({ status: z.literal(0), data: z.unknown() })
-        .safeParse(await res.json());
-      if (!body.success) throw Error("EXCHANGE");
-      return { data: body.data, params };
+        .safeParse(raw);
+      if (!body.success) throw Error("GMO_RESPONSE");
+      return { data: body.data.data, params };
     } catch (e) {
       if (
         attempt === 2 ||
         !(e instanceof Error) ||
-        !(e.message === "RETRY" || e.name === "TimeoutError")
+        !(
+          /^GMO_HTTP_(429|5\d{2})$/.test(e.message) || e.name === "TimeoutError"
+        )
       )
         throw Error(
-          e instanceof Error && e.message === "EXCHANGE_AUTH"
-            ? "EXCHANGE_AUTH"
-            : "EXCHANGE",
+          e instanceof Error && isExchangeCode(e.message)
+            ? e.message
+            : e instanceof Error && e.name === "TimeoutError"
+              ? "GMO_TIMEOUT"
+              : e instanceof SyntaxError
+                ? "GMO_RESPONSE"
+                : "GMO_NETWORK",
         );
       await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
     }
   }
 }
+export function isBalanceError(code: string) {
+  return /^BALANCE_(DATA_(MISSING|NULL|LIST|OBJECT|SCALAR|EMPTY_OBJECT|SINGLE_ROW|NESTED_ARRAY|NESTED_ROWS|OTHER_OBJECT)|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
+    code,
+  );
+}
+
 export function parseBalances(data: unknown) {
-  const rows = z
-    .array(z.object({ symbol: asset, amount: quantity, available: quantity }))
-    .min(1)
-    .parse(data)
-    .map((r) =>
-      balance.parse({
-        asset: r.symbol,
-        total: r.amount,
-        available: r.available,
-      }),
-    );
+  if (data === undefined) throw Error("BALANCE_DATA_MISSING");
+  if (data === null) throw Error("BALANCE_DATA_NULL");
+  if (!Array.isArray(data)) {
+    if (typeof data !== "object") throw Error("BALANCE_DATA_SCALAR");
+    if ("list" in data && Array.isArray(data.list))
+      throw Error("BALANCE_DATA_LIST");
+    if ("symbol" in data && "amount" in data && "available" in data)
+      throw Error("BALANCE_DATA_SINGLE_ROW");
+    const values: unknown[] = Object.values(data);
+    if (!values.length) throw Error("BALANCE_DATA_EMPTY_OBJECT");
+    if (values.some(Array.isArray)) throw Error("BALANCE_DATA_NESTED_ARRAY");
+    if (
+      values.every(
+        (value) =>
+          value !== null &&
+          typeof value === "object" &&
+          "amount" in value &&
+          "available" in value,
+      )
+    )
+      throw Error("BALANCE_DATA_NESTED_ROWS");
+    throw Error("BALANCE_DATA_OTHER_OBJECT");
+  }
+  if (!data.length) throw Error("BALANCE_EMPTY");
+  const row = z.object({
+    symbol: z.unknown(),
+    amount: z.unknown(),
+    available: z.unknown(),
+  });
+  const rows = data.map((value: unknown) => {
+    const parsed = row.safeParse(value);
+    if (!parsed.success) throw Error("BALANCE_ROW");
+    const { symbol, amount, available } = parsed.data;
+    if (!asset.safeParse(symbol).success) throw Error("BALANCE_SYMBOL");
+    if (!quantity.safeParse(amount).success) throw Error("BALANCE_AMOUNT");
+    if (!quantity.safeParse(available).success)
+      throw Error("BALANCE_AVAILABLE");
+    const result = balance.safeParse({
+      asset: symbol,
+      total: amount,
+      available,
+    });
+    if (!result.success) throw Error("BALANCE_ORDER");
+    return result.data;
+  });
   if (new Set(rows.map((r) => r.asset)).size !== rows.length)
-    throw Error("INVALID_BALANCES");
+    throw Error("BALANCE_DUPLICATE");
   return rows;
 }
 const time = z.iso.datetime();

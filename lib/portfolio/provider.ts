@@ -131,7 +131,7 @@ export async function privateRead(
   }
 }
 export function isBalanceError(code: string) {
-  return /^BALANCE_(DATA_(MISSING|NULL|LIST|OBJECT|SCALAR)|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
+  return /^BALANCE_(DATA_(MISSING|NULL|LIST|OBJECT|SCALAR|EMPTY_OBJECT|SINGLE_ROW|NESTED_ARRAY|NESTED_ROWS|OTHER_OBJECT)|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
     code,
   );
 }
@@ -143,7 +143,22 @@ export function parseBalances(data: unknown) {
     if (typeof data !== "object") throw Error("BALANCE_DATA_SCALAR");
     if ("list" in data && Array.isArray(data.list))
       throw Error("BALANCE_DATA_LIST");
-    throw Error("BALANCE_DATA_OBJECT");
+    if ("symbol" in data && "amount" in data && "available" in data)
+      throw Error("BALANCE_DATA_SINGLE_ROW");
+    const values: unknown[] = Object.values(data);
+    if (!values.length) throw Error("BALANCE_DATA_EMPTY_OBJECT");
+    if (values.some(Array.isArray)) throw Error("BALANCE_DATA_NESTED_ARRAY");
+    if (
+      values.every(
+        (value) =>
+          value !== null &&
+          typeof value === "object" &&
+          "amount" in value &&
+          "available" in value,
+      )
+    )
+      throw Error("BALANCE_DATA_NESTED_ROWS");
+    throw Error("BALANCE_DATA_OTHER_OBJECT");
   }
   if (!data.length) throw Error("BALANCE_EMPTY");
   const row = z.object({

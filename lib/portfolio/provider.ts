@@ -59,6 +59,11 @@ export function parameters(q: Query, now = Date.now()): Record<string, string> {
     ...(q.unit.startsWith("crypto") ? { symbol: q.symbol } : {}),
   };
 }
+export function isExchangeCode(value: string) {
+  return /^(?:GMO_ERR_\d{4}|GMO_HTTP_[45]\d{2}|GMO_TIMEOUT|GMO_NETWORK|GMO_RESPONSE|EXCHANGE_AUTH)$/.test(
+    value,
+  );
+}
 export async function privateRead(
   q: Query,
   key: string,
@@ -87,28 +92,39 @@ export async function privateRead(
           "API-SIGN": sign(secret, stamp, path),
         },
       });
-      if (res.status === 429 || res.status >= 500) throw Error("RETRY");
+      if (res.status === 429 || res.status >= 500)
+        throw Error("GMO_HTTP_" + res.status);
       if (!res.ok)
         throw Error(
           res.status === 401 || res.status === 403
             ? "EXCHANGE_AUTH"
-            : "EXCHANGE",
+            : "GMO_HTTP_" + res.status,
         );
+      const raw = await res.json();
+      const id = raw?.messages?.[0]?.message_code;
+      if (raw?.status !== 0 && typeof id === "string" && /^ERR-\d{4}$/.test(id))
+        throw Error("GMO_" + id.replace("-", "_"));
       const body = z
         .object({ status: z.literal(0), data: z.unknown() })
-        .safeParse(await res.json());
-      if (!body.success) throw Error("EXCHANGE");
+        .safeParse(raw);
+      if (!body.success) throw Error("GMO_RESPONSE");
       return { data: body.data, params };
     } catch (e) {
       if (
         attempt === 2 ||
         !(e instanceof Error) ||
-        !(e.message === "RETRY" || e.name === "TimeoutError")
+        !(
+          /^GMO_HTTP_(429|5\d{2})$/.test(e.message) || e.name === "TimeoutError"
+        )
       )
         throw Error(
-          e instanceof Error && e.message === "EXCHANGE_AUTH"
-            ? "EXCHANGE_AUTH"
-            : "EXCHANGE",
+          e instanceof Error && isExchangeCode(e.message)
+            ? e.message
+            : e instanceof Error && e.name === "TimeoutError"
+              ? "GMO_TIMEOUT"
+              : e instanceof SyntaxError
+                ? "GMO_RESPONSE"
+                : "GMO_NETWORK",
         );
       await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
     }

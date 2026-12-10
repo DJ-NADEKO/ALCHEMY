@@ -9,6 +9,7 @@ import {
   parseBalances,
   parseHistory,
   privateRead,
+  isExchangeCode,
   historyQuery,
   type Query,
 } from "./provider";
@@ -127,9 +128,14 @@ async function sync(user: string, q: Query) {
   } catch (error) {
     const code =
       error instanceof Error &&
-      ["EXCHANGE_AUTH", "INPUT", "STORAGE", "EXPIRED"].includes(error.message)
+      (isExchangeCode(error.message) ||
+        ["INVALID_BALANCES", "INPUT", "STORAGE", "EXPIRED"].includes(
+          error.message,
+        ))
         ? error.message
-        : "SYNC_FAILED";
+        : error instanceof z.ZodError && q.unit === "balances"
+          ? "INVALID_BALANCES"
+          : "SYNC_FAILED";
     await write(user, "fail", { token, error: code }).catch(() => {});
     throw Error(code);
   }
@@ -253,7 +259,10 @@ export async function portfolio(req: Request, kind: string) {
       "INPUT",
     ];
     const code =
-      e instanceof Error && safe.includes(e.message)
+      e instanceof Error &&
+      (safe.includes(e.message) ||
+        isExchangeCode(e.message) ||
+        e.message === "INVALID_BALANCES")
         ? e.message
         : e instanceof z.ZodError || e instanceof SyntaxError
           ? "INPUT"

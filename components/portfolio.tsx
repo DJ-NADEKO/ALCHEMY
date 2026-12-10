@@ -167,7 +167,10 @@ export function Portfolio() {
             )}
             {stale && (
               <p role="alert">
-                直近の同期が失敗または期限切れです。最終成功時の値を表示しています。
+                直近の同期が失敗または期限切れです。
+                {snap
+                  ? "最終成功時の値を表示しています。"
+                  : "残高の取得に一度も成功していません。"}
               </p>
             )}
           </section>
@@ -233,6 +236,7 @@ export function Portfolio() {
                 <small>
                   {time(r.started_at)} · {units[r.request.unit]} ·{" "}
                   {labels[r.status]} · {r.coverage?.range ?? "取得範囲未確定"}{" "}
+                  {r.error_code && <span>（{r.error_code}）</span>}
                   {r.coverage?.excluded
                     ? "現物判定不可 " + r.coverage.excluded + "件除外"
                     : ""}

@@ -39,6 +39,17 @@ test("署名固定fixture・固定ホスト・GET・再試行と権限境界", a
     /EXCHANGE_AUTH/,
   );
   assert.equal(n, 3);
+  await assert.rejects(
+    privateRead(q, "test", "secret", new Set(["fills"]), async () =>
+      Response.json({
+        status: 1,
+        messages: [
+          { message_code: "ERR-5003", message_string: "fixture-only" },
+        ],
+      }),
+    ),
+    { message: "GMO_ERR_5003" },
+  );
 });
 test("完全な残高応答・部分評価・JPY額面", () => {
   assert.throws(() =>

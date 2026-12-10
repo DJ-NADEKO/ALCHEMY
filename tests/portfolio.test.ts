@@ -52,6 +52,8 @@ test("署名固定fixture・固定ホスト・GET・再試行と権限境界", a
   );
 });
 test("完全な残高応答・部分評価・JPY額面", () => {
+  assert.throws(() => parseBalances(undefined), /BALANCE_DATA_MISSING/);
+  assert.throws(() => parseBalances({ list: [] }), /BALANCE_DATA_LIST/);
   assert.throws(() =>
     parseBalances([{ symbol: "BTC", amount: "2", available: "3" }]),
     /BALANCE_ORDER/,

@@ -131,13 +131,20 @@ export async function privateRead(
   }
 }
 export function isBalanceError(code: string) {
-  return /^BALANCE_(ARRAY|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
+  return /^BALANCE_(DATA_(MISSING|NULL|LIST|OBJECT|SCALAR)|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
     code,
   );
 }
 
 export function parseBalances(data: unknown) {
-  if (!Array.isArray(data)) throw Error("BALANCE_ARRAY");
+  if (data === undefined) throw Error("BALANCE_DATA_MISSING");
+  if (data === null) throw Error("BALANCE_DATA_NULL");
+  if (!Array.isArray(data)) {
+    if (typeof data !== "object") throw Error("BALANCE_DATA_SCALAR");
+    if ("list" in data && Array.isArray(data.list))
+      throw Error("BALANCE_DATA_LIST");
+    throw Error("BALANCE_DATA_OBJECT");
+  }
   if (!data.length) throw Error("BALANCE_EMPTY");
   const row = z.object({
     symbol: z.unknown(),

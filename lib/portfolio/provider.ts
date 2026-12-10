@@ -130,20 +130,38 @@ export async function privateRead(
     }
   }
 }
+export function isBalanceError(code: string) {
+  return /^BALANCE_(ARRAY|EMPTY|ROW|SYMBOL|AMOUNT|AVAILABLE|ORDER|DUPLICATE)$/.test(
+    code,
+  );
+}
+
 export function parseBalances(data: unknown) {
-  const rows = z
-    .array(z.object({ symbol: asset, amount: quantity, available: quantity }))
-    .min(1)
-    .parse(data)
-    .map((r) =>
-      balance.parse({
-        asset: r.symbol,
-        total: r.amount,
-        available: r.available,
-      }),
-    );
+  if (!Array.isArray(data)) throw Error("BALANCE_ARRAY");
+  if (!data.length) throw Error("BALANCE_EMPTY");
+  const row = z.object({
+    symbol: z.unknown(),
+    amount: z.unknown(),
+    available: z.unknown(),
+  });
+  const rows = data.map((value: unknown) => {
+    const parsed = row.safeParse(value);
+    if (!parsed.success) throw Error("BALANCE_ROW");
+    const { symbol, amount, available } = parsed.data;
+    if (!asset.safeParse(symbol).success) throw Error("BALANCE_SYMBOL");
+    if (!quantity.safeParse(amount).success) throw Error("BALANCE_AMOUNT");
+    if (!quantity.safeParse(available).success)
+      throw Error("BALANCE_AVAILABLE");
+    const result = balance.safeParse({
+      asset: symbol,
+      total: amount,
+      available,
+    });
+    if (!result.success) throw Error("BALANCE_ORDER");
+    return result.data;
+  });
   if (new Set(rows.map((r) => r.asset)).size !== rows.length)
-    throw Error("INVALID_BALANCES");
+    throw Error("BALANCE_DUPLICATE");
   return rows;
 }
 const time = z.iso.datetime();

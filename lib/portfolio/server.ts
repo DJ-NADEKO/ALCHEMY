@@ -10,6 +10,7 @@ import {
   parseHistory,
   privateRead,
   isExchangeCode,
+  isBalanceError,
   historyQuery,
   type Query,
 } from "./provider";
@@ -129,9 +130,8 @@ async function sync(user: string, q: Query) {
     const code =
       error instanceof Error &&
       (isExchangeCode(error.message) ||
-        ["INVALID_BALANCES", "INPUT", "STORAGE", "EXPIRED"].includes(
-          error.message,
-        ))
+        isBalanceError(error.message) ||
+        ["INPUT", "STORAGE", "EXPIRED"].includes(error.message))
         ? error.message
         : error instanceof z.ZodError && q.unit === "balances"
           ? "INVALID_BALANCES"
@@ -262,7 +262,7 @@ export async function portfolio(req: Request, kind: string) {
       e instanceof Error &&
       (safe.includes(e.message) ||
         isExchangeCode(e.message) ||
-        e.message === "INVALID_BALANCES")
+        isBalanceError(e.message))
         ? e.message
         : e instanceof z.ZodError || e instanceof SyntaxError
           ? "INPUT"

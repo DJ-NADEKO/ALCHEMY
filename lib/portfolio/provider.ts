@@ -108,7 +108,7 @@ export async function privateRead(
         .object({ status: z.literal(0), data: z.unknown() })
         .safeParse(raw);
       if (!body.success) throw Error("GMO_RESPONSE");
-      return { data: body.data, params };
+      return { data: body.data.data, params };
     } catch (e) {
       if (
         attempt === 2 ||

@@ -11,6 +11,23 @@ import {
 import { event, movingAverage, valueBalances } from "../lib/portfolio/model.ts";
 import { csvPreview } from "../lib/portfolio/csv.ts";
 const q = historyQuery.parse({ unit: "fills" });
+test("成功応答の残高配列をそのまま残高パーサーに渡せる", async () => {
+  const query = historyQuery.parse({ unit: "balances" });
+  const { data } = await privateRead(
+    query,
+    "test",
+    "secret",
+    new Set(["balances"]),
+    async () =>
+      Response.json({
+        status: 0,
+        data: [{ symbol: "JPY", amount: "3", available: "2" }],
+      }),
+  );
+  assert.deepEqual(parseBalances(data), [
+    { asset: "JPY", total: "3", available: "2" },
+  ]);
+});
 test("署名固定fixture・固定ホスト・GET・再試行と権限境界", async () => {
   assert.equal(
     sign("test-secret", "1700000000000", "/v1/latestExecutions"),
@@ -28,7 +45,14 @@ test("署名固定fixture・固定ホスト・GET・再試行と権限境界", a
       ? new Response(null, { status: 429 })
       : Response.json({ status: 0, data: { list: [] } });
   };
-  await privateRead(q, "test", "secret", new Set(["fills"]), mock);
+  const history = await privateRead(
+    q,
+    "test",
+    "secret",
+    new Set(["fills"]),
+    mock,
+  );
+  assert.deepEqual(history.data, { list: [] });
   await assert.rejects(privateRead(q, "test", "secret", new Set(), mock));
   assert.equal(n, 2);
   await assert.rejects(

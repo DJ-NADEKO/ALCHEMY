@@ -42,10 +42,32 @@ try {
     }
   });
   console.log(JSON.stringify({ observedAt: new Date(observedAt).toISOString(), report, sandboxResults }));
-  if (report.some((row) => row.missing !== 0) || sandboxResults.some((row) => row.blocked))
+  if (report.some((row) => row.missing !== 0) || sandboxResults.some((row) => row.blocked)) {
     console.error("Market collection warning: missing intervals or SANDBOX stopped at a gap.");
+    await notify("Market data gap or SANDBOX checkpoint blocked.");
+  }
   if (report.some((row) => row.failed || row.saved === 0)) process.exitCode = 1;
 } catch {
   console.error("Market collection failed.");
+  await notify("Market collection failed.");
   process.exitCode = 1;
+}
+
+async function notify(message) {
+  const endpoint = process.env.MARKET_ALERT_WEBHOOK_URL;
+  if (!endpoint) return;
+  try {
+    if (new URL(endpoint).protocol !== "https:") throw Error("HTTPS required");
+    const response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: message }),
+    });
+    if (!response.ok) throw Error("Webhook rejected");
+  } catch {
+    console.error("Market alert delivery failed.");
+    process.exitCode = 1;
+  }
 }

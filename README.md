@@ -187,3 +187,18 @@ npm run backtest:replay -- "C:/path/to/alchemy-BTC-1day-backtest.json"
 E2Eの既定ポートが使用中の場合は `PW_AUTH_PORT` と `PW_APP_PORT` に別の
 空きポートを指定します。インストール済みChromeを使う場合は
 `PW_CHANNEL=chrome` を設定して `npm run e2e` を実行します。
+
+### 常駐ワーカーのコンテナ運用
+
+Docker Composeが動く常駐ホストで、秘密情報をホスト側の環境変数として設定し、
+`docker compose -f compose.worker.yaml up -d --build` で起動します。
+SQLiteは名前付きボリュームに保存されます。再起動試験では
+`docker compose -f compose.worker.yaml restart market-worker` を使い、
+再起動前後のログと台帳の処理時刻を比較します。ボリュームを削除すると
+台帳も失われます。
+
+任意の `MARKET_ALERT_WEBHOOK_URL` に、JSONの `text` を受け取るHTTPSの
+通知先を設定できます。欠損または収集障害が継続すると、収集ごとに通知します。
+通知には鍵・残高・注文情報を含めません。模擬データで欠損を発生させ、
+通知先で受信し、補完後に台帳が進むことを確認します。プロセス自体が停止した
+場合の検知には、ホスト外部からの死活監視が必要です。

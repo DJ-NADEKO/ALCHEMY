@@ -73,4 +73,4 @@ createServer(async (req, res) => {
   if (req.url === "/ready") return res.end("true");
   res.statusCode = 401;
   res.end('{"message":"Unauthorized"}');
-}).listen(14388, "127.0.0.1");
+}).listen(Number(process.env.PW_AUTH_PORT ?? 14388), "127.0.0.1");

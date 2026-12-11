@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "e2e": "playwright test",
-    "backtest:replay": "node --experimental-strip-types scripts/replay-backtest.mjs"
+    "backtest:replay": "node --experimental-strip-types scripts/replay-backtest.mjs",
+    "market:collect": "node --experimental-strip-types scripts/collect-market.mjs",
+    "market:schedule": "node scripts/schedule-market.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

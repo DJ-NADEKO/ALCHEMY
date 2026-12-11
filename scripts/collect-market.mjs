@@ -1,0 +1,51 @@
+import { createClient } from "@supabase/supabase-js";
+import { gmo } from "../lib/gmo.ts";
+import { collectMinutes } from "../lib/market-collector.ts";
+
+import { openSandbox } from "./sandbox-ledger.mjs";
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!url || !key) throw Error("Supabase connection is required.");
+const db = createClient(url, key, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }) },
+});
+const provider = gmo();
+try {
+  const observedAt = Date.now();
+  const sandboxResults = [];
+  const report = await collectMinutes(provider, ["BTC", "ETH"], observedAt, async (symbol, rows, at) => {
+    const time = new Date(at).toISOString();
+    // Bound the size of each RPC. Repeated runs repair interrupted writes.
+    for (let index = 0; index < rows.length; index += 300) {
+      const { error } = await db.rpc("save_candles", {
+        p_symbol: symbol,
+        p_interval: "1min",
+        p_time: time,
+        p_rows: rows.slice(index, index + 300).map(({ openTime, ...prices }) => ({
+          ...prices,
+          open_time: new Date(Number(openTime)).toISOString(),
+          fetched_at: time,
+          is_closed: true,
+        })),
+      });
+      if (error) throw Error("storage");
+    }
+    if (process.env.SANDBOX_DB_PATH) {
+      const ledger = openSandbox(process.env.SANDBOX_DB_PATH);
+      try {
+        sandboxResults.push({ symbol, ...ledger.advance(symbol, rows) });
+      } finally {
+        ledger.close();
+      }
+    }
+  });
+  console.log(JSON.stringify({ observedAt: new Date(observedAt).toISOString(), report, sandboxResults }));
+  if (report.some((row) => row.missing !== 0) || sandboxResults.some((row) => row.blocked))
+    console.error("Market collection warning: missing intervals or SANDBOX stopped at a gap.");
+  if (report.some((row) => row.failed || row.saved === 0)) process.exitCode = 1;
+} catch {
+  console.error("Market collection failed.");
+  process.exitCode = 1;
+}

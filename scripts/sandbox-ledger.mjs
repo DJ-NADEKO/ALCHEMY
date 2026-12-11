@@ -1,0 +1,73 @@
+import { DatabaseSync } from "node:sqlite";
+import { Decimal } from "decimal.js";
+
+const minute = 60_000;
+const strategies = ["cash", "hold", "average"];
+
+// Local research storage. Each completed market interval and all fills commit together.
+export function openSandbox(path) {
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS sandbox_progress (
+      symbol TEXT PRIMARY KEY, open_time INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sandbox_account (
+      symbol TEXT NOT NULL, strategy TEXT NOT NULL, cash TEXT NOT NULL,
+      quantity TEXT NOT NULL, PRIMARY KEY (symbol, strategy)
+    );
+    CREATE TABLE IF NOT EXISTS sandbox_fill (
+      symbol TEXT NOT NULL, strategy TEXT NOT NULL, open_time INTEGER NOT NULL,
+      side TEXT NOT NULL, price TEXT NOT NULL, quantity TEXT NOT NULL, fee TEXT NOT NULL,
+      PRIMARY KEY (symbol, strategy, open_time)
+    );
+  `);
+
+  return {
+    close: () => db.close(),
+    advance(symbol, candles) {
+      const rows = [...candles].sort((a, b) => Number(a.openTime) - Number(b.openTime));
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const progress = db.prepare("SELECT open_time FROM sandbox_progress WHERE symbol = ?").get(symbol);
+        let last = progress?.open_time;
+        let processed = 0;
+        // Start with the newest completed interval. Earlier intervals are warmup.
+        for (let index = last === undefined ? Math.max(20, rows.length - 1) : 20; index < rows.length; index++) {
+          const time = Number(rows[index].openTime);
+          if (last !== undefined && time <= last) continue;
+          if (last !== undefined && time !== last + minute) break;
+          const history = rows.slice(index - 20, index);
+          if (history.some((row, offset) => Number(row.openTime) !== time - (20 - offset) * minute)) break;
+          const open = new Decimal(rows[index].open);
+          if (!open.gt(0) || history.some((row) => !new Decimal(row.close).gt(0))) break;
+          const average = history.reduce((sum, row) => sum.plus(row.close), new Decimal(0)).div(20);
+          for (const strategy of strategies) {
+            const account = db.prepare("SELECT cash, quantity FROM sandbox_account WHERE symbol = ? AND strategy = ?").get(symbol, strategy);
+            let cash = new Decimal(account?.cash ?? "100000");
+            let quantity = new Decimal(account?.quantity ?? "0");
+            const invested = strategy === "hold" || (strategy === "average" && new Decimal(history.at(-1).close).gt(average));
+            const side = invested && cash.gt(0) ? "buy" : !invested && quantity.gt(0) ? "sell" : null;
+            if (side) {
+              const price = open.times(side === "buy" ? "1.001" : "0.999");
+              const filled = side === "buy" ? cash.div(price.times("1.001")) : quantity;
+              const fee = filled.times(price).times("0.001");
+              cash = side === "buy" ? new Decimal(0) : filled.times(price).minus(fee);
+              quantity = side === "buy" ? filled : new Decimal(0);
+              db.prepare("INSERT INTO sandbox_fill VALUES (?, ?, ?, ?, ?, ?, ?)").run(symbol, strategy, time, side, price.toString(), filled.toString(), fee.toString());
+            }
+            db.prepare("INSERT OR REPLACE INTO sandbox_account VALUES (?, ?, ?, ?)").run(symbol, strategy, cash.toString(), quantity.toString());
+          }
+          last = time;
+          processed++;
+        }
+        if (processed) db.prepare("INSERT OR REPLACE INTO sandbox_progress VALUES (?, ?)").run(symbol, last);
+        db.exec("COMMIT");
+        return { processed, last: last ?? null, blocked: rows.length > 0 && last !== Number(rows.at(-1).openTime) };
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}

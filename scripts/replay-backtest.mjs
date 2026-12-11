@@ -5,6 +5,8 @@ import { Decimal } from "decimal.js";
 import { asset, candle, decimal, intervalSchema } from "../lib/domain.ts";
 import { backtestSettings, compareStrategies } from "../lib/backtest.ts";
 
+import { evaluateSandbox } from "../lib/sandbox.ts";
+
 const outcome = z.strictObject({
   profit: z.string(),
   drawdown: z.string(),
@@ -65,7 +67,7 @@ try {
       ["検証期間", candles.slice(split - 20)],
     ];
     const report = periods.map(([label, rows]) => {
-      const run = compareStrategies(
+      const run = evaluateSandbox(
         rows,
         interval,
         Date.parse(fetchedAt),
@@ -76,10 +78,11 @@ try {
         period: label,
         from: new Date(run.from).toISOString(),
         to: new Date(run.to).toISOString(),
-        buyAndHold: run.hold,
-        movingAverage: run.average,
-        excessProfitJPY: new Decimal(run.average.profit)
-          .minus(run.hold.profit)
+        cash: run.strategies.cash,
+        buyAndHold: run.strategies.hold,
+        movingAverage: run.strategies.average,
+        excessProfitJPY: new Decimal(run.strategies.average.profit)
+          .minus(run.strategies.hold.profit)
           .toFixed(2),
       };
     });

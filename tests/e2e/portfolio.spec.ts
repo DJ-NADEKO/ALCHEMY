@@ -83,7 +83,7 @@ test("模擬Authで非管理者403と期限間近の管理者セッション更�
     const ctx = await browser.newContext();
     try {
       const login = await ctx.request.post(
-        "http://127.0.0.1:14388/auth/v1/token?grant_type=password",
+        `http://127.0.0.1:${process.env.PW_AUTH_PORT ?? 14388}/auth/v1/token?grant_type=password`,
         {
           data: { email, password: "fixture-only" },
         },
@@ -97,12 +97,12 @@ test("模擬Authで非管理者403と期限間近の管理者セッション更�
           value:
             "base64-" +
             Buffer.from(JSON.stringify(session)).toString("base64url"),
-          url: "http://127.0.0.1:14389",
+          url: `http://127.0.0.1:${process.env.PW_APP_PORT ?? 14389}`,
         },
       ]);
       const before = (await ctx.cookies())[0].value;
       const r = await ctx.request.get(
-        "http://127.0.0.1:14389/api/portfolio/summary",
+        "/api/portfolio/summary",
       );
       expect(r.status()).toBe(status);
       if (status === 200)

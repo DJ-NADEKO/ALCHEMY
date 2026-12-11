@@ -17,7 +17,7 @@ test("sandbox restores progress, refuses gaps, and commits isolated fills once",
   try {
     const first = openSandbox(path);
     try {
-      assert.equal(first.advance("BTC", rows.slice(0, 21)).processed, 1);
+      assert.equal(first.advance("BTC", rows.slice(0, 21), Number(rows[21].openTime), Number(rows[0].openTime)).processed, 1);
     } finally {
       first.close();
     }
@@ -35,6 +35,7 @@ test("sandbox restores progress, refuses gaps, and commits isolated fills once",
         db.prepare("SELECT strategy || ':' || side AS fill FROM sandbox_fill ORDER BY open_time, strategy").all().map((row) => row.fill),
         ["average:buy", "hold:buy", "average:sell"],
       );
+      assert.deepEqual(db.prepare("SELECT DISTINCT mode FROM sandbox_fill ORDER BY mode").all().map((row) => row.mode), ["replay", "scheduled"]);
       assert.equal(db.prepare("SELECT cash FROM sandbox_account WHERE strategy = 'cash'").get()?.cash, "100000");
     } finally {
       db.close();

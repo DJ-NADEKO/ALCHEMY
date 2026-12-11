@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile.worker
     restart: unless-stopped
     init: true
+    stop_grace_period: 5m
     environment:
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?required}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?required}

@@ -12,6 +12,7 @@ const db = createClient(url, key, {
   global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(10000) }) },
 });
 const provider = gmo();
+const ledger = process.env.SANDBOX_DB_PATH ? openSandbox(process.env.SANDBOX_DB_PATH) : null;
 try {
   const observedAt = Date.now();
   const sandboxResults = [];
@@ -32,15 +33,8 @@ try {
       });
       if (error) throw Error("storage");
     }
-    if (process.env.SANDBOX_DB_PATH) {
-      const ledger = openSandbox(process.env.SANDBOX_DB_PATH);
-      try {
-        sandboxResults.push({ symbol, ...ledger.advance(symbol, rows) });
-      } finally {
-        ledger.close();
-      }
-    }
-  });
+    if (ledger) sandboxResults.push({ symbol, ...ledger.advance(symbol, rows, at, Number(process.env.MARKET_WORKER_STARTED_AT ?? at)) });
+  }, (symbol) => ledger?.checkpoint(symbol) ?? null);
   console.log(JSON.stringify({ observedAt: new Date(observedAt).toISOString(), report, sandboxResults }));
   if (report.some((row) => row.missing !== 0) || sandboxResults.some((row) => row.blocked)) {
     console.error("Market collection warning: missing intervals or SANDBOX stopped at a gap.");
@@ -51,6 +45,8 @@ try {
   console.error("Market collection failed.");
   await notify("Market collection failed.");
   process.exitCode = 1;
+} finally {
+  ledger?.close();
 }
 
 async function notify(message) {

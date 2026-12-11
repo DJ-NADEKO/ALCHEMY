@@ -23,9 +23,15 @@ export function openSandbox(path) {
     );
   `);
 
+  if (!db.prepare("PRAGMA table_info(sandbox_fill)").all().some((column) => column.name === "mode"))
+    db.exec("ALTER TABLE sandbox_fill ADD COLUMN mode TEXT NOT NULL DEFAULT 'legacy'");
+
   return {
     close: () => db.close(),
-    advance(symbol, candles) {
+    checkpoint(symbol) {
+      return db.prepare("SELECT open_time FROM sandbox_progress WHERE symbol = ?").get(symbol)?.open_time ?? null;
+    },
+    advance(symbol, candles, observedAt = Date.now(), workerStartedAt = observedAt) {
       const rows = [...candles].sort((a, b) => Number(a.openTime) - Number(b.openTime));
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -54,7 +60,8 @@ export function openSandbox(path) {
               const fee = filled.times(price).times("0.001");
               cash = side === "buy" ? new Decimal(0) : filled.times(price).minus(fee);
               quantity = side === "buy" ? filled : new Decimal(0);
-              db.prepare("INSERT INTO sandbox_fill VALUES (?, ?, ?, ?, ?, ?, ?)").run(symbol, strategy, time, side, price.toString(), filled.toString(), fee.toString());
+              const mode = time >= workerStartedAt && time === Math.floor(observedAt / minute) * minute - minute ? "scheduled" : "replay";
+              db.prepare("INSERT INTO sandbox_fill (symbol, strategy, open_time, side, price, quantity, fee, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(symbol, strategy, time, side, price.toString(), filled.toString(), fee.toString(), mode);
             }
             db.prepare("INSERT OR REPLACE INTO sandbox_account VALUES (?, ?, ?, ?)").run(symbol, strategy, cash.toString(), quantity.toString());
           }

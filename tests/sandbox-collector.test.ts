@@ -41,3 +41,25 @@ test("sandbox shares the evaluation period and rejects discontinuous data", () =
   assert.equal(report?.strategies.average.trades, 0);
   assert.equal(evaluateSandbox(rows.filter((_, i) => i !== 1), "1min", now), null);
 });
+
+test("collector starts from the saved checkpoint across a multi-day outage", async () => {
+  const dates: string[] = [];
+  const provider = {
+    symbols: async (): Promise<["BTC"]> => ["BTC"],
+    status: async () => "OPEN",
+    tickers: async () => [],
+    candles: async (_symbol: string, _interval: string, date: string) => {
+      dates.push(date);
+      return [];
+    },
+  };
+  const report = await collectMinutes(provider, ["BTC"], start + 3 * 86400000, async () => {
+    assert.fail("an empty response must not advance the ledger");
+  }, () => start);
+  assert.deepEqual(dates, ["20261210", "20261211", "20261212", "20261213"]);
+  assert.equal(report[0].missing, 3 * 1440 + 19);
+  const expired = await collectMinutes(provider, ["BTC"], start, async () => {
+    assert.fail("expired history must stop collection");
+  }, () => Date.parse("2020-01-01T00:00:00Z"));
+  assert.equal(expired[0].reason, "outside_configured_history");
+});

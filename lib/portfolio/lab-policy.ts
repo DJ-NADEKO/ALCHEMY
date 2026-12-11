@@ -1,0 +1,22 @@
+import { z } from "zod";
+import { Decimal } from "decimal.js";
+import { candidates } from "../domain.ts";
+import { quantity } from "./model.ts";
+
+const positive = quantity.refine((value) => new Decimal(value).gt(0));
+export const labPolicy = z
+  .object({
+    symbol: z.enum(candidates),
+    budget: positive,
+    orderLimit: positive,
+    dailyAmount: positive,
+    dailyCount: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    dailyLoss: positive,
+    onStop: z.enum(["review", "cancel"]),
+  })
+  .refine(
+    ({ orderLimit, budget, dailyAmount }) =>
+      new Decimal(orderLimit).lte(budget) &&
+      new Decimal(orderLimit).lte(dailyAmount),
+  );
+export type LabPolicy = z.infer<typeof labPolicy>;

@@ -58,14 +58,56 @@ async function prices() {
       .map((t) => [t.symbol, t.last]),
   );
 }
-async function write(user: string, op: string, body: unknown) {
+import { labPolicy } from "./lab-policy";
+
+const labOrder = z.object({
+  asset,
+  side: z.enum(["buy", "sell"]),
+  price: quantity,
+  quantity,
+});
+const labInput = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("policy"), policy: labPolicy }),
+  labOrder.extend({ op: z.literal("preview") }),
+  labOrder.extend({
+    op: z.literal("prepare"),
+    id: z.uuid(),
+    snapshotAt: z.iso.datetime({ offset: true }),
+  }),
+  z.object({ op: z.literal("fill"), id: z.uuid(), fillId: z.uuid(), quantity }),
+  z.object({
+    op: z.enum([
+      "dispatch",
+      "dispatch_lost",
+      "dispatch_dropped",
+      "reconcile",
+      "cancel",
+      "confirm_cancel",
+    ]),
+    id: z.uuid(),
+  }),
+  z.object({ op: z.enum(["stop", "resume"]) }),
+]);
+const labConflicts = [
+  "LAB_STOPPED",
+  "LAB_OPEN_ORDER",
+  "LAB_ALLOCATION",
+  "LAB_FUNDS",
+];
+
+async function write(
+  user: string,
+  op: string,
+  body: unknown,
+  rpc = "portfolio_write",
+) {
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
   const { error, data } = await db
-    .rpc("portfolio_write", {
+    .rpc(rpc, {
       p_user: user,
       p_op: op,
       p_body: body,
@@ -81,6 +123,8 @@ async function write(user: string, op: string, body: unknown) {
         "STALE_BALANCE",
         "DUPLICATE",
         "FORBIDDEN",
+        "INPUT",
+        ...labConflicts,
       ].includes(error.message)
         ? error.message
         : "STORAGE",
@@ -171,6 +215,8 @@ export async function portfolio(req: Request, kind: string) {
       return data as State;
     }
     if (req.method === "GET") {
+      if (kind === "lab")
+        return json(await write(user.id, "state", {}, "lab_sim"));
       const s = summarize(await state());
       switch (kind) {
         case "summary":
@@ -200,6 +246,17 @@ export async function portfolio(req: Request, kind: string) {
     const raw = await req.text();
     if (raw.length > 300000) return json({ code: "INPUT" }, 413);
     const body = JSON.parse(raw);
+    if (kind === "lab") {
+      const { op, ...input } = labInput.parse(body);
+      return json(
+        await write(
+          user.id,
+          op,
+          "policy" in input ? input.policy : input,
+          "lab_sim",
+        ),
+      );
+    }
     if (kind === "sync") await sync(user.id, historyQuery.parse(body));
     else if (kind === "allocations")
       await write(
@@ -257,6 +314,7 @@ export async function portfolio(req: Request, kind: string) {
       "DISABLED",
       "CSV",
       "INPUT",
+      ...labConflicts,
     ];
     const code =
       e instanceof Error &&
@@ -279,6 +337,7 @@ export async function portfolio(req: Request, kind: string) {
               "DUPLICATE",
               "OVERALLOCATED",
               "STALE_BALANCE",
+              ...labConflicts,
             ].includes(code)
           ? 409
           : 503,

@@ -134,35 +134,6 @@ try {
           }
         }
       });
-      if (ledger) {
-        try {
-          sandboxResults.push({
-            symbol,
-            ...(await operation(
-              "advance_ledger",
-              "SQLITE",
-              symbol,
-              "DATABASE",
-              () =>
-                ledger.advance(
-                  symbol,
-                  rows,
-                  at,
-                  Number(process.env.MARKET_WORKER_STARTED_AT ?? at),
-                ),
-            )),
-          });
-        } catch {
-          writeEvent("sandbox_stopped", {
-            phase: "advance_ledger",
-            target: "SQLITE",
-            symbol,
-            code: "BLOCKED",
-            started,
-          });
-          throw Error("SANDBOX stopped");
-        }
-      }
     },
     (symbol) => {
       try {
@@ -178,11 +149,47 @@ try {
         throw Error("Checkpoint unavailable");
       }
     },
+    ledger
+      ? async (symbol, rows, target, gap) => {
+          try {
+            sandboxResults.push({
+              symbol,
+              ...(await operation(
+                "advance_ledger",
+                "SQLITE",
+                symbol,
+                "DATABASE",
+                () =>
+                  ledger.advance(
+                    symbol,
+                    rows,
+                    observedAt,
+                    Number(process.env.MARKET_WORKER_STARTED_AT ?? observedAt),
+                    target,
+                    gap,
+                  ),
+              )),
+            });
+          } catch {
+            writeEvent("sandbox_stopped", {
+              phase: "advance_ledger",
+              target: "SQLITE",
+              symbol,
+              code: "BLOCKED",
+              started,
+            });
+            throw Error("SANDBOX stopped");
+          }
+        }
+      : undefined,
   );
 
   let alert = false;
   for (const row of report) {
-    if (row.missing > 0 || row.reason === "outside_configured_history") {
+    if (
+      row.missing > (row.quality?.awaitingHourClose ?? 0) ||
+      row.reason === "outside_configured_history"
+    ) {
       writeEvent("data_gap", {
         phase: "coverage",
         target: "GMO_PUBLIC",
@@ -195,6 +202,16 @@ try {
     }
   }
   for (const row of sandboxResults.filter((result) => result.blocked)) {
+    const quality = report.find(
+      (entry) => entry.symbol === row.symbol,
+    )?.quality;
+    if (
+      row.reason === "unknown" &&
+      quality?.awaitingHourClose > 0 &&
+      quality.unknown === quality.awaitingHourClose &&
+      !quality.unavailable
+    )
+      continue;
     writeEvent("sandbox_stopped", {
       phase: "advance_ledger",
       target: "SQLITE",
@@ -205,7 +222,9 @@ try {
     });
     alert = true;
   }
-  const failures = report.filter((row) => row.failed || row.saved === 0).length;
+  const failures = report.filter(
+    (row) => row.failed || (row.saved === 0 && !row.quality?.noTrade),
+  ).length;
   if (failures) {
     const total = failures === report.length;
     writeEvent(total ? "collection_failed" : "collection_partial_failure", {

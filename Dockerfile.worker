@@ -2,8 +2,8 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY lib/domain.ts lib/gmo.ts lib/market-collector.ts ./lib/
-COPY scripts/collect-market.mjs scripts/sandbox-ledger.mjs scripts/schedule-market.mjs ./scripts/
+COPY lib/worker-signature.mjs lib/domain.ts lib/gmo.ts lib/market-collector.ts ./lib/
+COPY scripts/worker-api.mjs scripts/market-log.mjs scripts/collect-market.mjs scripts/sandbox-ledger.mjs scripts/schedule-market.mjs ./scripts/
 RUN install -d -o node -g node /data
 USER node
 ENV SANDBOX_DB_PATH=/data/sandbox.sqlite

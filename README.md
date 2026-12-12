@@ -224,3 +224,19 @@ scheduled、以前の足を事後処理したものが replay、旧記録は leg
 
 将来の実執行では再生データを発注経路へ渡しません。再起動時は取引所の
 未決注文、約定、残高を読み直し、内部予約と一致するまで新規注文を停止します。
+
+### 市場ワーカーの障害ログ
+
+収集コマンドは1行1件のJSONを出力します。障害・警告は標準エラーへ、
+収集サマリーは標準出力へ送ります。Docker Composeではコンテナログ、
+systemdでは対象ユニットのjournalで確認できます。
+`collection_failed` は全体失敗、`collection_partial_failure` は一部銘柄の失敗、
+`data_gap` は足の欠損、`sandbox_stopped` は台帳が先へ進めない状態です。
+個別の接続障害は phase、target、httpStatus、errorCode を確認してください。
+HTTP応答がない場合は httpStatus が null になります。retries は実際に
+行った再試行回数で、SupabaseとWebhookはワーカー内で再試行しません。
+概要は固定文のみを使用し、外部サービスのエラー本文、ヘッダー、URLは出力しません。
+
+### 外部ワーカー専用の市場登録API
+
+Ed25519署名、Museの設定、SQL適用と切戻しについては [ワーカーAPI運用手順](docs/worker-api.md) を参照してください。

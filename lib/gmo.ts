@@ -2,6 +2,24 @@ import { z } from "zod";
 import { candidates, candle, ticker } from "./domain.ts";
 import type { DataProvider } from "./domain.ts";
 
+export class GmoPublicError extends Error {
+  readonly code: string;
+  readonly httpStatus: number | null;
+  readonly retries: number;
+
+  constructor(
+    message: string,
+    code: string,
+    httpStatus: number | null,
+    retries: number,
+  ) {
+    super(message);
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.retries = retries;
+  }
+}
+
 export function gmo(
   request: typeof fetch = fetch,
   pause = (ms: number) =>
@@ -16,20 +34,46 @@ export function gmo(
           cache: "no-store",
         });
       } catch (error) {
-        if (attempt >= 2) throw error;
+        if (attempt >= 2) {
+          const timeout =
+            error instanceof Error &&
+            ["TimeoutError", "AbortError"].includes(error.name);
+          throw new GmoPublicError(
+            "GMO request failed",
+            timeout ? "TIMEOUT" : "NETWORK",
+            null,
+            attempt,
+          );
+        }
         await pause(300 * 2 ** attempt);
         continue;
       }
       if ((response.status === 429 || response.status >= 500) && attempt < 2) {
         const seconds = Number(response.headers.get("Retry-After"));
-        if (seconds > 3) throw Error("rate limit");
+        if (seconds > 3)
+          throw new GmoPublicError("rate limit", "HTTP", 429, attempt);
         await pause(Math.max(seconds * 1000 || 0, 300 * 2 ** attempt));
         continue;
       }
-      if (!response.ok) throw Error("GMO HTTP " + response.status);
-      return z
-        .object({ status: z.literal(0), data: schema })
-        .parse(await response.json()).data;
+      if (!response.ok)
+        throw new GmoPublicError(
+          "GMO HTTP " + response.status,
+          "HTTP",
+          response.status,
+          attempt,
+        );
+      try {
+        return z
+          .object({ status: z.literal(0), data: schema })
+          .parse(await response.json()).data;
+      } catch {
+        throw new GmoPublicError(
+          "GMO invalid response",
+          "INVALID_RESPONSE",
+          response.status,
+          attempt,
+        );
+      }
     }
   }
   return {

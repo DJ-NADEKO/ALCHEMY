@@ -240,3 +240,7 @@ HTTP応答がない場合は httpStatus が null になります。retries は�
 ### 外部ワーカー専用の市場登録API
 
 Ed25519署名、Museの設定、SQL適用と切戻しについては [ワーカーAPI運用手順](docs/worker-api.md) を参照してください。
+
+## Runtime Independence
+
+実行環境の識別、監視、台帳の移行と復旧は [Runtime運用手順](docs/runtime.md) を参照してください。

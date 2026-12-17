@@ -1,0 +1,3 @@
+ops/*.sh text eol=lf
+ops/*.service text eol=lf
+ops/*.example text eol=lf

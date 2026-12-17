@@ -49,10 +49,12 @@ export function openSandbox(path) {
       workerStartedAt = observedAt,
       target,
       gap,
+      guard,
     ) {
       const rows = [...candles].sort(
         (a, b) => Number(a.openTime) - Number(b.openTime),
       );
+      guard?.();
       db.exec("BEGIN IMMEDIATE");
       try {
         const progress = db
@@ -149,6 +151,7 @@ export function openSandbox(path) {
           db.prepare(
             "INSERT OR REPLACE INTO sandbox_progress VALUES (?, ?)",
           ).run(symbol, last);
+        guard?.();
         db.exec("COMMIT");
         const expected =
           target ?? (rows.length ? Number(rows.at(-1).openTime) : null);

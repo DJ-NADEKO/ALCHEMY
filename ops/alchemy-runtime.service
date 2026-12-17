@@ -1,0 +1,25 @@
+[Unit]
+Description=ALCHEMY SANDBOX
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=alchemy
+Group=alchemy
+WorkingDirectory=/opt/alchemy
+EnvironmentFile=/etc/alchemy/runtime.env
+ExecStartPre=/bin/sh -c 'test -n "$$RUNTIME_ID" && test -n "$$SANDBOX_DB_PATH"'
+ExecStart=/usr/bin/flock -n -F /var/lib/alchemy/runtime.lock /usr/bin/node scripts/schedule-market.mjs
+Restart=on-failure
+RestartSec=20
+KillMode=mixed
+TimeoutStopSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/alchemy
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+[Install]
+WantedBy=multi-user.target

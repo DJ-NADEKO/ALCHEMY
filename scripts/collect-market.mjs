@@ -1,3 +1,5 @@
+import { localLock } from "./local-lock.mjs";
+import { saveMetric } from "./runtime.mjs";
 import { readFileSync, lstatSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { gmo } from "../lib/gmo.ts";
@@ -26,8 +28,11 @@ async function operation(phase, target, symbol, fallback, run) {
   }
 }
 
-let ledger;
+let ledger, writerLock;
 try {
+  writerLock = await operation("lock", "SQLITE", null, "CONFIG", () =>
+    localLock("writer"),
+  );
   const apiMode = Boolean(
     process.env.ALCHEMY_WORKER_API_URL ||
     process.env.WORKER_KEY_ID ||
@@ -82,6 +87,7 @@ try {
   };
   const observedAt = Date.now();
   const sandboxResults = [];
+
   const report = await collectMinutes(
     provider,
     ["BTC", "ETH"],
@@ -247,6 +253,14 @@ try {
       sandboxResults,
     }),
   );
+  if (ledger)
+    saveMetric(".collection.json", {
+      lastSuccess: failures ? null : Date.now(),
+      coverage: Object.fromEntries(
+        report.map((r) => [r.symbol, r.coverage ?? null]),
+      ),
+      blocked: sandboxResults.filter((r) => r.blocked).map((r) => r.symbol),
+    });
   if (alert || failures)
     await notify(
       "Market worker reported failures, gaps, or a blocked SANDBOX checkpoint.",
@@ -263,6 +277,7 @@ try {
 } finally {
   try {
     ledger?.close();
+    writerLock?.close();
   } catch {
     writeEvent("operation_failed", {
       phase: "close_ledger",

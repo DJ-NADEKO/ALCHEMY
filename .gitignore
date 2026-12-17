@@ -7,3 +7,9 @@ next-env.d.ts
 
 test-results/
 playwright-report/
+
+*.pem
+*.sqlite
+*.sqlite-*
+*.sqlite.*
+runtime.env

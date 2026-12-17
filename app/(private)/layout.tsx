@@ -19,6 +19,7 @@ export default async function Layout({
           <Link href="/market">銘柄詳細</Link>
           <Link href="/portfolio">資産管理</Link>
           <Link href="/lab">LAB模擬取引</Link>
+          <Link href="/runtime">稼働状況</Link>
         </nav>
         <form action={logout}>
           <button>ログアウト</button>

@@ -70,6 +70,38 @@ createServer(async (req, res) => {
     if (req.url === "/auth/v1/user") return res.end(JSON.stringify(user));
     if (req.url === "/rest/v1/rpc/is_alchemy_admin") return res.end("true");
   }
+  if (
+    req.url === "/rest/v1/rpc/runtime_control" &&
+    req.headers.apikey === "runtime-fixture"
+  ) {
+    const now = Date.now();
+    const assets = ["BTC", "ETH"].map((symbol) => ({
+      symbol,
+      last: now,
+      coverage: 1,
+      blocked: false,
+    }));
+    return res.end(
+      JSON.stringify(
+        ["running", "degraded", "stopped", "missing"].map((state, i) => ({
+          id: "runtime-" + i,
+          firstSeen: new Date(now - 600000),
+          received: new Date(now - (i === 3 ? 300000 : 0)),
+          observed: 240,
+          sample: {
+            state: i === 3 ? "running" : state,
+            started: now - 600000,
+            lastSuccess: now,
+            interval: 60,
+            assets,
+            integrity: true,
+            fills: 4,
+            version: "0.2.0",
+          },
+        })),
+      ),
+    );
+  }
   if (req.url === "/ready") return res.end("true");
   res.statusCode = 401;
   res.end('{"message":"Unauthorized"}');

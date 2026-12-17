@@ -92,6 +92,7 @@ test("collector distinguishes partial failure, data gap and blocked SANDBOX", ()
           NEXT_PUBLIC_SUPABASE_URL: "https://fixture.invalid",
           SUPABASE_SERVICE_ROLE_KEY: "fixture-private-key",
           MARKET_ALERT_WEBHOOK_URL: "",
+          RUNTIME_ID: "fixture",
           SANDBOX_DB_PATH: join(directory, "sandbox.sqlite"),
         },
       },

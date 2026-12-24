@@ -73,9 +73,49 @@ export async function privateRead(
 ) {
   if (!Object.hasOwn(paths, q.unit) || !allowed.has(q.unit))
     throw Error("DISABLED");
-  const path = paths[q.unit],
-    params = parameters(q),
-    url = new URL("https://api.coin.z.com/private" + path);
+  return readSigned(paths[q.unit], parameters(q), key, secret, request);
+}
+
+// A nonempty first page already blocks the single-order pilot.
+export async function checkActiveOrders(
+  symbol: "BTC" | "ETH",
+  key: string,
+  secret: string,
+  allowed: Set<string>,
+  request = fetch,
+) {
+  if (
+    !allowed.has("activeOrders") ||
+    !key ||
+    !secret ||
+    (symbol !== "BTC" && symbol !== "ETH")
+  )
+    throw Error("DISABLED");
+  const { data } = await readSigned(
+    "/v1/activeOrders",
+    { symbol, page: "1", count: "1" },
+    key,
+    secret,
+    request,
+  );
+  const result = z
+    .object({
+      pagination: z.object({ currentPage: z.literal(1), count: z.literal(1) }),
+      list: z.array(z.unknown()),
+    })
+    .safeParse(data);
+  if (!result.success) throw Error("GMO_RESPONSE");
+  return result.data.list.length ? "PENDING" : "EMPTY";
+}
+
+async function readSigned(
+  path: string,
+  params: Record<string, string>,
+  key: string,
+  secret: string,
+  request: typeof fetch,
+) {
+  const url = new URL("https://api.coin.z.com/private" + path);
   for (const [k, v] of Object.entries(params))
     if (v !== undefined) url.searchParams.set(k, v);
   for (let attempt = 0; ; attempt++) {

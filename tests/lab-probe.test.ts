@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { probeAccount } from "../lib/portfolio/lab-probe.ts";
+const env = {
+  GMO_API_KEY: "fake",
+  GMO_API_SECRET: "dummy",
+  GMO_READ_SCOPES: "balances,activeOrders",
+};
+const rows = ["JPY", "BTC", "ETH"].map((symbol) => ({
+  symbol,
+  amount: "100",
+  available: "100",
+}));
+const now = Date.UTC(2026, 11, 25);
+function state() {
+  return {
+    snapshots: [
+      {
+        captured_at: new Date(now).toISOString(),
+        valuation: {
+          details: rows.map((r) => ({
+            asset: r.symbol,
+            total: r.amount,
+            available: r.available,
+          })),
+        },
+      },
+    ],
+    runs: [{ status: "success", request: { unit: "balances" } }],
+    allocations: rows.map((r) => ({ asset: r.symbol, core: "90", lab: "10" })),
+  };
+}
+function mock(log: string[], pending = false): typeof fetch {
+  return async (url, init) => {
+    assert.equal(init?.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    const u = new URL(String(url));
+    assert.equal(u.origin, "https://api.coin.z.com");
+    log.push(u.pathname + u.search);
+    return Response.json({
+      status: 0,
+      data: u.pathname.endsWith("/assets")
+        ? rows
+        : {
+            pagination: { currentPage: 1, count: 1 },
+            list: pending ? [{ private: "hidden" }] : [],
+          },
+    });
+  };
+}
+test("read probe limits requests and returns only statuses", async () => {
+  const log: string[] = [];
+  assert.deepEqual(
+    await probeAccount(
+      env,
+      async () => state(),
+      mock(log),
+      () => now,
+    ),
+    {
+      status: "CHECKED",
+      comparison: "MATCH",
+      balances: "OK",
+      activeOrders: { BTC: "EMPTY", ETH: "EMPTY" },
+    },
+  );
+  assert.deepEqual(log, [
+    "/private/v1/account/assets",
+    ...["BTC", "ETH"].map(
+      (x) => "/private/v1/activeOrders?symbol=" + x + "&page=1&count=1",
+    ),
+  ]);
+  const r = await probeAccount(
+    env,
+    async () => state(),
+    mock([], true),
+    () => now,
+  );
+  assert.equal(r.status, "REVIEW");
+  assert.doesNotMatch(JSON.stringify(r), /hidden|dummy|fake/);
+});
+test("missing scopes prevent reads and no missing scope passes", async () => {
+  const log: string[] = [];
+  assert.equal(
+    (await probeAccount({}, async () => state(), mock(log))).status,
+    "DISABLED",
+  );
+  assert.equal(log.length, 0);
+  assert.equal(
+    (
+      await probeAccount(
+        { ...env, GMO_READ_SCOPES: "balances" },
+        async () => state(),
+        mock(log),
+        () => now,
+      )
+    ).status,
+    "REVIEW",
+  );
+  assert.equal(log.length, 1);
+});
+test("probe rejects stale, incomplete, busy, mismatched and unsafe allocation", async () => {
+  const s = state();
+  const read = async (t = now) =>
+    (
+      await probeAccount(
+        env,
+        async () => s,
+        mock([]),
+        () => t,
+      )
+    ).comparison;
+  assert.equal(await read(now + 300001), "STALE");
+  s.runs[0].status = "running";
+  assert.equal(await read(), "BUSY");
+  s.runs[0].status = "failed";
+  assert.equal(await read(), "UNVERIFIED");
+  s.runs[0].status = "success";
+  s.allocations.shift();
+  assert.equal(await read(), "UNASSIGNED");
+  s.allocations[1].core = "91";
+  assert.equal(await read(), "UNSAFE");
+  s.snapshots[0].valuation.details[2].available = "99";
+  assert.equal(await read(), "MISMATCH");
+  s.snapshots[0].valuation.details.pop();
+  assert.equal(await read(), "INCOMPLETE");
+});
+test("exchange and storage errors never expose raw errors or pass", async () => {
+  for (const request of [
+    async () => new Response("private", { status: 403 }),
+    async () => {
+      throw Error("secret");
+    },
+  ]) {
+    const r = await probeAccount(env, async () => state(), request);
+    assert.equal(r.status, "INCONCLUSIVE");
+    assert.doesNotMatch(JSON.stringify(r), /private|secret/);
+  }
+  assert.equal(
+    (
+      await probeAccount(
+        env,
+        async () => {
+          throw Error("private");
+        },
+        mock([]),
+        () => now,
+      )
+    ).comparison,
+    "UNAVAILABLE",
+  );
+});

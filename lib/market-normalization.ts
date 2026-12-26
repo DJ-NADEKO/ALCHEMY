@@ -7,6 +7,8 @@ const hour = 60 * minute;
 export type AnalysisCandle = Candle & {
   kind: "trade" | "no_trade";
   evidenceThrough?: number;
+  // The first trade of a new session, never a synthetic candle.
+  resumedAfter?: number;
 };
 
 export function normalizeMinutes(
@@ -16,6 +18,7 @@ export function normalizeMinutes(
   start: number,
   end: number,
   observedAt: number,
+  symbol?: string,
 ) {
   const verified = new Set<number>();
   for (const [time, aggregate] of hours) {
@@ -49,6 +52,31 @@ export function normalizeMinutes(
     verified.add(time);
   }
 
+  // Only the two public-history incidents reviewed against both timeframes.
+  // Do not turn a weekly schedule into proof of arbitrary missing data.
+  const breaks = new Map<number, number>();
+  if (symbol === "BTC" || symbol === "ETH") {
+    for (const day of [19, 26]) {
+      const from = Date.UTC(2026, 11, day, symbol === "BTC" ? 1 : 0);
+      const after = Date.UTC(2026, 11, day, 2);
+      const resume =
+        after + (symbol === "ETH" && day === 26 ? 11 : 10) * minute;
+      if (
+        !verified.has(from - hour) ||
+        !verified.has(after) ||
+        after + hour > observedAt ||
+        !rows.has(resume) ||
+        !new Decimal(rows.get(resume)!.volume).gt(0)
+      )
+        continue;
+      let absent = true;
+      for (let t = from; t < resume; t += minute) {
+        if (unavailable(t) || rows.has(t) || (t < after && hours.has(t)))
+          absent = false;
+      }
+      if (absent) breaks.set(from, resume);
+    }
+  }
   const candles: AnalysisCandle[] = [];
   const quality = {
     real: 0,
@@ -57,6 +85,7 @@ export function normalizeMinutes(
     unknown: 0,
     unclosed: 0,
     awaitingHourClose: 0,
+    excluded: 0,
   };
   let close: string | undefined;
   let lastGap: "unavailable" | "unknown" | undefined;
@@ -66,6 +95,14 @@ export function normalizeMinutes(
     time < end;
     time += minute
   ) {
+    const resume = breaks.get(time);
+    if (resume !== undefined) {
+      if (time >= start)
+        quality.excluded += (Math.min(resume, end) - time) / minute;
+      close = undefined;
+      time = resume - minute;
+      continue;
+    }
     const row = rows.get(time);
     const measured = time >= start;
     if (time + minute > observedAt) {
@@ -76,7 +113,17 @@ export function normalizeMinutes(
       close = row.close;
       if (measured) {
         quality.real++;
-        candles.push({ ...row, kind: "trade" });
+        const boundary = [...breaks].find(([, resume]) => resume === time);
+        candles.push({
+          ...row,
+          kind: "trade",
+          ...(boundary
+            ? {
+                resumedAfter: boundary[0],
+                evidenceThrough: Math.floor(time / hour) * hour + hour,
+              }
+            : {}),
+        });
       }
     } else if (
       close !== undefined &&

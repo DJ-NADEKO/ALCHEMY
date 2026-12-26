@@ -217,3 +217,79 @@ test("continuous minute candles need no aggregate, while failed minute requests 
   assert.equal(report[0].quality?.unavailable, 60);
   assert.equal(report[0].failed, true);
 });
+
+test("確認済み休止枠は前後のOHLCV一致を要求し、再開後20分間は約定しない", () => {
+  const from = Date.UTC(2026, 11, 19, 0);
+  const resume = from + 130 * minute;
+  const end = from + 3 * hour;
+  const raw = new Map([
+    [from - hour, bar(from - hour)],
+    [resume, bar(resume)],
+  ]);
+  const hours = new Map([
+    [from - hour, bar(from - hour)],
+    [from + 2 * hour, bar(from + 2 * hour)],
+  ]);
+  const check = (symbol = "ETH", bad = false) =>
+    normalizeMinutes(
+      raw,
+      hours,
+      () => bad,
+      from - 20 * minute,
+      end,
+      end,
+      symbol,
+    );
+  assert.equal(check("ETH", true).quality.excluded, 0);
+  assert.equal(check("SOL").quality.excluded, 0);
+  raw.set(from, bar(from));
+  assert.equal(check().quality.excluded, 0);
+  raw.delete(from);
+  hours.set(from + 2 * hour, bar(from + 2 * hour, "2"));
+  assert.equal(check().quality.excluded, 0);
+  hours.set(from + 2 * hour, bar(from + 2 * hour));
+  const result = check();
+  assert.equal(result.quality.excluded, 130);
+  assert.equal(result.quality.unknown, 0);
+  assert.equal(result.candles[20].resumedAfter, from);
+  const directory = mkdtempSync(join(tmpdir(), "alchemy-reopen-"));
+  const path = join(directory, "ledger.sqlite");
+  const ledger = openSandbox(path);
+  const db = new DatabaseSync(path);
+  try {
+    db.prepare("insert into sandbox_progress values('ETH',?)").run(
+      from - minute,
+    );
+    assert.equal(
+      ledger.advance("ETH", result.candles.slice(0, 40), end, end, end - minute)
+        .blocked,
+      true,
+    );
+    assert.equal(ledger.checkpoint("ETH"), from - minute);
+    assert.equal(
+      ledger.advance(
+        "ETH",
+        result.candles.filter((r) => Number(r.openTime) !== resume + minute),
+        end,
+        end,
+        end - minute,
+      ).blocked,
+      true,
+    );
+    assert.equal(ledger.checkpoint("ETH"), from - minute);
+    assert.equal(
+      ledger.advance("ETH", result.candles, end, end, end - minute).blocked,
+      false,
+    );
+    assert.equal(ledger.checkpoint("ETH"), end - minute);
+    assert.equal(db.prepare("select count(*) n from sandbox_fill").get()?.n, 0);
+    assert.equal(
+      ledger.advance("ETH", result.candles, end, end, end - minute).processed,
+      0,
+    );
+  } finally {
+    db.close();
+    ledger.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -101,6 +101,7 @@ export async function collectMinutes(
           start,
           end,
           now,
+          symbol,
         );
         await analyze(symbol, candles, end - minute, firstGap);
         quality.unclosed += unclosed;

@@ -12,6 +12,36 @@ const rows = ["JPY", "BTC", "ETH"].map((symbol) => ({
   available: "100",
 }));
 const now = Date.UTC(2026, 11, 25);
+test("未決注文の認証拒否時も配分を照合し、同じ拒否を再試行しない", async () => {
+  const log: string[] = [];
+  const request: typeof fetch = async (url, init) => {
+    if (String(url).includes("/activeOrders")) {
+      log.push(new URL(String(url)).searchParams.get("symbol")!);
+      return Response.json({
+        status: 1,
+        messages: [{ message_code: "ERR-5012", message_string: "hidden" }],
+      });
+    }
+    return mock([])(url, init);
+  };
+  const raw = state();
+  raw.allocations = [];
+  const result = await probeAccount(
+    env,
+    async () => raw,
+    request,
+    () => now,
+  );
+  assert.deepEqual(log, ["BTC"]);
+  assert.deepEqual(result, {
+    status: "INCONCLUSIVE",
+    phase: "BTC",
+    reason: "GMO_ERR_5012",
+    balances: "OK",
+    comparison: "UNASSIGNED",
+    activeOrders: { BTC: "UNVERIFIED", ETH: "NOT_CHECKED" },
+  });
+});
 function state() {
   return {
     snapshots: [
@@ -103,14 +133,14 @@ test("missing scopes prevent reads and no missing scope passes", async () => {
 test("probe rejects stale, incomplete, busy, mismatched and unsafe allocation", async () => {
   const s = state();
   const read = async (t = now) =>
-    (
+    comparisonOf(
       await probeAccount(
         env,
         async () => s,
         mock([]),
         () => t,
-      )
-    ).comparison;
+      ),
+    );
   assert.equal(await read(now + 300001), "STALE");
   s.runs[0].status = "running";
   assert.equal(await read(), "BUSY");
@@ -138,7 +168,7 @@ test("exchange and storage errors never expose raw errors or pass", async () => 
     assert.doesNotMatch(JSON.stringify(r), /private|secret/);
   }
   assert.equal(
-    (
+    comparisonOf(
       await probeAccount(
         env,
         async () => {
@@ -146,8 +176,13 @@ test("exchange and storage errors never expose raw errors or pass", async () => 
         },
         mock([]),
         () => now,
-      )
-    ).comparison,
+      ),
+    ),
     "UNAVAILABLE",
   );
 });
+
+function comparisonOf(r: Awaited<ReturnType<typeof probeAccount>>) {
+  assert.ok("comparison" in r);
+  return r.comparison;
+}

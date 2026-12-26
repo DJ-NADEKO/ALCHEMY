@@ -101,16 +101,31 @@ export async function probeAccount(
       BTC: "SCOPE_MISSING",
       ETH: "SCOPE_MISSING",
     };
+    let failure: { phase: string; reason: string } | undefined;
     if (scopes.has("activeOrders")) {
+      activeOrders.BTC = activeOrders.ETH = "NOT_CHECKED";
       for (const asset of ["BTC", "ETH"] as const) {
         phase = asset;
-        activeOrders[asset] = await checkActiveOrders(
-          asset,
-          key,
-          secret,
-          scopes,
-          request,
-        );
+        try {
+          activeOrders[asset] = await checkActiveOrders(
+            asset,
+            key,
+            secret,
+            scopes,
+            request,
+          );
+        } catch (e) {
+          // Do not repeat an authorization failure on another symbol.
+          activeOrders[asset] = "UNVERIFIED";
+          failure = {
+            phase: asset,
+            reason:
+              e instanceof Error && isExchangeCode(e.message)
+                ? e.message
+                : "INVALID_RESPONSE",
+          };
+          break;
+        }
       }
     }
     phase = "portfolio";
@@ -125,7 +140,8 @@ export async function probeAccount(
       Object.values(activeOrders).every((v) => v === "EMPTY") &&
       comparison === "MATCH";
     return {
-      status: ok ? "CHECKED" : "REVIEW",
+      status: failure ? "INCONCLUSIVE" : ok ? "CHECKED" : "REVIEW",
+      ...failure,
       balances,
       activeOrders,
       comparison,

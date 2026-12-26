@@ -62,15 +62,35 @@ export function openSandbox(path) {
           .get(symbol);
         let last = progress?.open_time;
         let processed = 0;
+        const restarts = [];
         // Start with the newest completed interval. Earlier intervals are warmup.
         for (
           let index = last === undefined ? Math.max(20, rows.length - 1) : 20;
           index < rows.length;
           index++
         ) {
-          const time = Number(rows[index].openTime);
+          let time = Number(rows[index].openTime);
           if (last !== undefined && time <= last) continue;
-          if (last !== undefined && time !== last + minute) break;
+          const boundary = rows[index].resumedAfter;
+          const firstTrade = time;
+          if (last !== undefined && time !== last + minute) {
+            if (
+              boundary !== last + minute ||
+              rows[index].kind !== "trade" ||
+              time <= boundary ||
+              time - boundary > 131 * minute ||
+              index + 20 >= rows.length
+            )
+              break;
+            index += 20;
+            time = Number(rows[index].openTime);
+            if (
+              time !== firstTrade + 20 * minute ||
+              time + minute > observedAt ||
+              (target !== undefined && time > target)
+            )
+              break;
+          }
           const history = rows.slice(index - 20, index);
           if (
             history.some(
@@ -85,6 +105,8 @@ export function openSandbox(path) {
             history.some((row) => !new Decimal(row.close).gt(0))
           )
             break;
+          if (time !== firstTrade)
+            restarts.push({ from: boundary, firstTrade, firstEligible: time });
           const average = history
             .reduce((sum, row) => sum.plus(row.close), new Decimal(0))
             .div(20);
@@ -159,6 +181,7 @@ export function openSandbox(path) {
           expected !== null && (last === undefined || last < expected);
         return {
           processed,
+          ...(restarts.length ? { restarts } : {}),
           last: last ?? null,
           blocked,
           reason: blocked ? (gap ?? "warmup_or_discontinuity") : null,

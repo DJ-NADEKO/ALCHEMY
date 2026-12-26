@@ -32,7 +32,21 @@ test("資産管理の未接続・部分失敗・モバイル表示・ログア�
               },
             ]
           : [],
-        balances: [],
+        allocations: [],
+        balances: hasSnapshot
+          ? [
+              {
+                asset: "ETH",
+                total: "0.000",
+                available: "0",
+                value: "0",
+                share: null,
+                core: "0",
+                lab: "0",
+                unassigned: "0",
+              },
+            ]
+          : [],
         orphans: [],
         events: [],
         audit: [],
@@ -61,6 +75,7 @@ test("資産管理の未接続・部分失敗・モバイル表示・ログア�
   await page.getByRole("button", { name: "表示を更新" }).click();
   await expect(page.getByText(/最終成功時の値/)).toBeVisible();
   await expect(page.locator("b").first()).toHaveText("123 円");
+  await expect(page.getByText(/残高がゼロでも/)).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

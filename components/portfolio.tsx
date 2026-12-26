@@ -292,6 +292,14 @@ export function Portfolio() {
                   総数量 {b.total} ／ 利用可能 {b.available}
                 </p>
                 <p>未割当 {b.unassigned}</p>
+                {["JPY", "BTC", "ETH"].includes(b.asset) &&
+                  !s.allocations.some((row) => row.asset === b.asset) && (
+                    <p>
+                      割当記録なし。CORE・LABの初期表示はどちらも0です。
+                      {/^0+(\.0+)?$/.test(b.total) &&
+                        "残高がゼロでも、対象銘柄のLAB検証には割当の保存が必要です。"}
+                    </p>
+                  )}
                 {b.unassigned.startsWith("-") && (
                   <p role="alert">残高不足 · 割当を見直してください</p>
                 )}

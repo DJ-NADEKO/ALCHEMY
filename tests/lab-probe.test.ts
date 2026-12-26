@@ -186,3 +186,29 @@ function comparisonOf(r: Awaited<ReturnType<typeof probeAccount>>) {
   assert.ok("comparison" in r);
   return r.comparison;
 }
+
+test("ゼロ残高の未登録と明示的なゼロ割当を区別し、未登録では合格しない", async () => {
+  const s = state();
+  const asset = s.snapshots[0].valuation.details[2];
+  asset.total = asset.available = "0.000";
+  s.allocations.pop();
+  const request: typeof fetch = async (url, init) =>
+    String(url).endsWith("/assets")
+      ? Response.json({
+          status: 0,
+          data: rows.map((row) =>
+            row.symbol === asset.asset
+              ? { ...row, amount: "0", available: "0" }
+              : row,
+          ),
+        })
+      : mock([])(url, init);
+  const run = () => probeAccount(env, async () => s, request, () => now);
+  const missing = await run();
+  assert.equal(missing.status, "REVIEW");
+  assert.equal(comparisonOf(missing), "ZERO_NO_ALLOCATION_RECORD");
+  s.allocations.push({ asset: asset.asset, core: "0", lab: "0" });
+  assert.equal((await run()).status, "CHECKED");
+  s.allocations.shift();
+  assert.equal(comparisonOf(await run()), "UNASSIGNED");
+});

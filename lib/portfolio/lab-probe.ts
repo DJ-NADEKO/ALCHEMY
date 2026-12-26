@@ -42,6 +42,7 @@ function compare(data: unknown, rows: Rows, now: number) {
   const age = now - Date.parse(snap.captured_at);
   if (age < 0 || age > 300000) return "STALE";
   let unassigned = false;
+  let zeroWithoutRecord = false;
   for (const asset of assets) {
     const actual = rows.find((r) => r.asset === asset);
     const prior = snap.valuation.details.filter((r) => r.asset === asset);
@@ -54,7 +55,8 @@ function compare(data: unknown, rows: Rows, now: number) {
       return "MISMATCH";
     if (split.length > 1) return "UNSAFE";
     if (!split.length) {
-      unassigned = true;
+      if (new D(actual.total).isZero()) zeroWithoutRecord = true;
+      else unassigned = true;
       continue;
     }
     const sum = new D(split[0].core).plus(split[0].lab);
@@ -62,7 +64,8 @@ function compare(data: unknown, rows: Rows, now: number) {
       return "UNSAFE";
     if (sum.lt(actual.total)) unassigned = true;
   }
-  return unassigned ? "UNASSIGNED" : "MATCH";
+  if (unassigned) return "UNASSIGNED";
+  return zeroWithoutRecord ? "ZERO_NO_ALLOCATION_RECORD" : "MATCH";
 }
 // No mutation or live-order dependency. Only status categories leave this boundary.
 export async function probeAccount(

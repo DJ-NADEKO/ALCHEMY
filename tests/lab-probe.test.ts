@@ -64,6 +64,7 @@ test("BTCの空オブジェクトはETHの独立照会を妨げず、両方と�
     );
     assert.deepEqual(symbols, ["BTC", "ETH"]);
     assert.equal(result.status, "INCONCLUSIVE");
+    assert.ok("activeOrders" in result);
     assert.deepEqual(result.activeOrders, {
       BTC: "EMPTY_OBJECT_UNVERIFIED",
       ETH: eth,

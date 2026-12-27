@@ -118,6 +118,13 @@ export async function probeAccount(
             request,
           );
         } catch (e) {
+          // The owner observed zero in the UI, but GMO does not document {}
+          // as an empty list. Record this shape independently for each GET.
+          if (e instanceof Error && e.message === "GMO_RESPONSE_EMPTY_OBJECT") {
+            activeOrders[asset] = "EMPTY_OBJECT_UNVERIFIED";
+            failure ??= { phase: asset, reason: e.message };
+            continue;
+          }
           // Do not repeat an authorization failure on another symbol.
           activeOrders[asset] = "UNVERIFIED";
           failure = {

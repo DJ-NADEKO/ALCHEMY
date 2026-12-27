@@ -37,6 +37,40 @@ test("未決注文の応答不備を値なしで分類し、空と判定しな�
     assert.ok(!JSON.stringify(result).includes("private"));
   }
 });
+test("BTCの空オブジェクトはETHの独立照会を妨げず、両方とも合格扱いしない", async () => {
+  for (const eth of [
+    "EMPTY_OBJECT_UNVERIFIED",
+    "EMPTY",
+    "PENDING",
+    "UNVERIFIED",
+  ]) {
+    const symbols: string[] = [];
+    const result = await probeAccount(
+      env,
+      async () => state(),
+      async (url, init) => {
+        const symbol = new URL(String(url)).searchParams.get("symbol");
+        if (symbol) symbols.push(symbol);
+        if (
+          symbol === "BTC" ||
+          (symbol === "ETH" && eth === "EMPTY_OBJECT_UNVERIFIED")
+        )
+          return Response.json({ status: 0, data: {} });
+        if (symbol === "ETH" && eth === "UNVERIFIED")
+          return new Response(null, { status: 403 });
+        return mock([], eth === "PENDING")(url, init);
+      },
+      () => now,
+    );
+    assert.deepEqual(symbols, ["BTC", "ETH"]);
+    assert.equal(result.status, "INCONCLUSIVE");
+    assert.deepEqual(result.activeOrders, {
+      BTC: "EMPTY_OBJECT_UNVERIFIED",
+      ETH: eth,
+    });
+    assert.equal(result.phase, eth === "UNVERIFIED" ? "ETH" : "BTC");
+  }
+});
 test("未決注文の認証拒否時も配分を照合し、同じ拒否を再試行しない", async () => {
   const log: string[] = [];
   const request: typeof fetch = async (url, init) => {

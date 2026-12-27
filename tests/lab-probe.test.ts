@@ -12,6 +12,31 @@ const rows = ["JPY", "BTC", "ETH"].map((symbol) => ({
   available: "100",
 }));
 const now = Date.UTC(2026, 11, 25);
+test("未決注文の応答不備を値なしで分類し、空と判定しない", async () => {
+  const pagination = { currentPage: 1, count: 1 };
+  for (const [code, data] of Object.entries({
+    DATA: null,
+    EMPTY_OBJECT: {},
+    PAGINATION: { list: [] },
+    NO_LIST: { pagination },
+    LIST: { pagination, list: "private" },
+    PAGE: { pagination: { ...pagination, currentPage: 2 }, list: [] },
+    COUNT: { pagination: { ...pagination, count: 30 }, list: [] },
+  })) {
+    const result = await probeAccount(
+      env,
+      async () => state(),
+      async (url, init) =>
+        String(url).includes("/activeOrders")
+          ? Response.json({ status: 0, data })
+          : mock([])(url, init),
+      () => now,
+    );
+    assert.equal(result.status, "INCONCLUSIVE");
+    assert.equal(result.reason, "GMO_RESPONSE_" + code);
+    assert.ok(!JSON.stringify(result).includes("private"));
+  }
+});
 test("未決注文の認証拒否時も配分を照合し、同じ拒否を再試行しない", async () => {
   const log: string[] = [];
   const request: typeof fetch = async (url, init) => {
@@ -203,7 +228,13 @@ test("ゼロ残高の未登録と明示的なゼロ割当を区別し、未登�
           ),
         })
       : mock([])(url, init);
-  const run = () => probeAccount(env, async () => s, request, () => now);
+  const run = () =>
+    probeAccount(
+      env,
+      async () => s,
+      request,
+      () => now,
+    );
   const missing = await run();
   assert.equal(missing.status, "REVIEW");
   assert.equal(comparisonOf(missing), "ZERO_NO_ALLOCATION_RECORD");

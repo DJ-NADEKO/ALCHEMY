@@ -60,7 +60,7 @@ export function parameters(q: Query, now = Date.now()): Record<string, string> {
   };
 }
 export function isExchangeCode(value: string) {
-  return /^(?:GMO_ERR_\d{4}|GMO_HTTP_[45]\d{2}|GMO_TIMEOUT|GMO_NETWORK|GMO_RESPONSE|EXCHANGE_AUTH)$/.test(
+  return /^(?:GMO_ERR_\d{4}|GMO_HTTP_[45]\d{2}|GMO_TIMEOUT|GMO_NETWORK|GMO_RESPONSE(?:_(?:DATA|EMPTY_OBJECT|PAGINATION|PAGE|COUNT|LIST|NO_LIST))?|EXCHANGE_AUTH)$/.test(
     value,
   );
 }
@@ -98,14 +98,24 @@ export async function checkActiveOrders(
     secret,
     request,
   );
-  const result = z
-    .object({
-      pagination: z.object({ currentPage: z.literal(1), count: z.literal(1) }),
-      list: z.array(z.unknown()),
-    })
-    .safeParse(data);
-  if (!result.success) throw Error("GMO_RESPONSE");
-  return result.data.list.length ? "PENDING" : "EMPTY";
+  // Report only fixed categories. Missing fields never prove an empty order book.
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw Error("GMO_RESPONSE_DATA");
+  if (!Object.keys(data).length) throw Error("GMO_RESPONSE_EMPTY_OBJECT");
+  if (
+    !("pagination" in data) ||
+    !data.pagination ||
+    typeof data.pagination !== "object" ||
+    Array.isArray(data.pagination)
+  )
+    throw Error("GMO_RESPONSE_PAGINATION");
+  if (!("list" in data)) throw Error("GMO_RESPONSE_NO_LIST");
+  if (!Array.isArray(data.list)) throw Error("GMO_RESPONSE_LIST");
+  if (!("currentPage" in data.pagination) || data.pagination.currentPage !== 1)
+    throw Error("GMO_RESPONSE_PAGE");
+  if (!("count" in data.pagination) || data.pagination.count !== 1)
+    throw Error("GMO_RESPONSE_COUNT");
+  return data.list.length ? "PENDING" : "EMPTY";
 }
 
 async function readSigned(

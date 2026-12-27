@@ -13,6 +13,9 @@ export const labPolicy = z
     dailyCount: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     dailyLoss: positive,
     onStop: z.enum(["review", "cancel"]),
+    maxSpreadBps: z.number().int().min(1).max(25).optional(),
+    ttlSeconds: z.number().int().min(10).max(3600).optional(),
+    hours: z.number().int().min(1).max(24).optional(),
   })
   .refine(
     ({ orderLimit, budget, dailyAmount }) =>

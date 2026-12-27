@@ -31,6 +31,8 @@ export const candle = z.object({
 export type Candle = z.infer<typeof candle>;
 export const ticker = z.object({
   symbol: z.string(),
+  bid: z.string().optional(),
+  ask: z.string().optional(),
   last: decimal,
   timestamp: z.iso.datetime(),
 });

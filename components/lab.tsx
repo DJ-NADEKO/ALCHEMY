@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "./ui/button";
-import { candidates } from "../lib/domain";
+import { LabSettings } from "./lab-settings";
 import type { LabPolicy } from "../lib/portfolio/lab-policy";
 
 const labels = {
@@ -115,17 +115,26 @@ export function Lab() {
       if (current) setState(current);
     }
   }
-  function savePolicy(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function savePolicy(policy: LabPolicy) {
     setPolicySaved(false);
-    const form = new FormData(event.currentTarget);
-    const policy = Object.fromEntries(form);
     void run(async () => {
-      await request({
-        op: "policy",
-        policy: { ...policy, dailyCount: Number(policy.dailyCount) },
-      });
-      setState(await request<State>());
+      await request({ op: "policy", policy });
+      const next = await request<State>();
+      setState(next);
+      setPrepared(undefined);
+      if (
+        !next.policy ||
+        Object.entries(policy).some(
+          ([key, value]) => next.policy?.[key as keyof LabPolicy] !== value,
+        )
+      )
+        throw Error(errors.CONFLICT);
+      setDraft((d) => ({
+        ...d,
+        asset: policy.symbol,
+        price: "",
+        quantity: "",
+      }));
       setPolicySaved(true);
     });
   }
@@ -153,71 +162,14 @@ export function Lab() {
       </p>
       {message && <p role="alert">{message}</p>}
       {state && (
-        <section className="panel">
-          <h2>実取引に向けた運用条件</h2>
-          <p>
-            保存した条件は実取引の運用案です。模擬台帳では残高・LAB割当・予約を使います。
-          </p>
-          <form
-            key={JSON.stringify(state.policy)}
-            onSubmit={savePolicy}
-            onChange={() => setPolicySaved(false)}
-          >
-            <fieldset className="filters" disabled={busy}>
-              <label>
-                対象銘柄
-                <select
-                  name="symbol"
-                  defaultValue={state.policy?.symbol ?? ""}
-                  required
-                >
-                  <option value="" disabled>
-                    選択してください
-                  </option>
-                  {candidates.map((symbol) => (
-                    <option key={symbol}>{symbol}</option>
-                  ))}
-                </select>
-              </label>
-              {(
-                [
-                  ["budget", "LAB資金上限（円）"],
-                  ["orderLimit", "1注文上限（円）"],
-                  ["dailyAmount", "日次取引金額上限（円）"],
-                  ["dailyCount", "日次注文件数上限"],
-                  ["dailyLoss", "日次損失上限（円）"],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key}>
-                  {label}
-                  <input
-                    name={key}
-                    inputMode={key === "dailyCount" ? "numeric" : "decimal"}
-                    maxLength={57}
-                    defaultValue={state.policy?.[key] ?? ""}
-                    required
-                  />
-                </label>
-              ))}
-              <label>
-                停止時の未決注文
-                <select
-                  name="onStop"
-                  defaultValue={state.policy?.onStop ?? ""}
-                  required
-                >
-                  <option value="" disabled>
-                    選択してください
-                  </option>
-                  <option value="review">照合して個別に判断</option>
-                  <option value="cancel">取消を優先</option>
-                </select>
-              </label>
-              <Button type="submit">運用条件を保存</Button>
-            </fieldset>
-          </form>
-          {policySaved && <p role="status">運用条件を保存しました。</p>}
-        </section>
+        <LabSettings
+          key={JSON.stringify(state.policy)}
+          policy={state.policy}
+          busy={busy}
+          saved={policySaved}
+          edit={() => setPolicySaved(false)}
+          save={savePolicy}
+        />
       )}
       <section className="panel">
         <h2>模擬注文の予約</h2>

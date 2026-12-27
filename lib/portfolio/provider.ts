@@ -76,6 +76,91 @@ export async function privateRead(
   return readSigned(paths[q.unit], parameters(q), key, secret, request);
 }
 
+// Inspect only a real spot fill returned for this account. No caller-supplied ID.
+export async function probeOrderHistory(
+  env: Record<string, string | undefined>,
+  request: typeof fetch,
+) {
+  const key = env.GMO_API_KEY,
+    secret = env.GMO_API_SECRET;
+  const scopes = new Set(env.GMO_READ_SCOPES?.split(",").map((v) => v.trim()));
+  if (
+    !key ||
+    !secret ||
+    !["fills", "orders", "lookup"].every((s) => scopes.has(s))
+  )
+    return { status: "DISABLED" } as const;
+  const id = z.number().int().positive();
+  const fill = z.object({
+    executionId: id,
+    orderId: id,
+    symbol: z.enum(["BTC", "ETH"]),
+    positionId: z.null().optional(),
+    side: z.enum(["BUY", "SELL"]),
+    price: quantity,
+    size: quantity,
+    fee: signed,
+    timestamp: z.iso.datetime(),
+  });
+  const single = <T extends z.ZodType>(row: T) =>
+    z.object({ list: z.array(row).length(1) });
+  let phase = "latestExecutions";
+  const start = Date.now();
+  const read = async (path: string, params: Record<string, string>) => {
+    if (Date.now() - start > 10000 || Date.now() < start)
+      throw Error("GMO_TIMEOUT");
+    return (await readSigned(path, params, key, secret, request)).data;
+  };
+  try {
+    let ambiguous = false;
+    for (const symbol of ["BTC", "ETH"] as const) {
+      const data = await read(paths.fills, { symbol, page: "1", count: "1" });
+      if (
+        data &&
+        typeof data === "object" &&
+        !Array.isArray(data) &&
+        !Object.keys(data).length
+      ) {
+        ambiguous = true;
+        continue;
+      }
+      const list = z.object({ list: z.array(fill).max(1) }).parse(data).list;
+      if (!list.length) continue;
+      const f = list[0];
+      if (f.symbol !== symbol) throw Error("GMO_RESPONSE");
+      phase = "orders";
+      const order = single(
+        z.object({
+          orderId: z.literal(f.orderId),
+          symbol: z.literal(symbol),
+          side: z.literal(f.side),
+          positionId: z.null().optional(),
+        }),
+      );
+      order.parse(await read("/v1/orders", { orderId: String(f.orderId) }));
+      phase = "executions";
+      const [again] = single(fill).parse(
+        await read(paths.lookup, { executionId: String(f.executionId) }),
+      ).list;
+      if (JSON.stringify(f) !== JSON.stringify(again))
+        throw Error("GMO_RESPONSE");
+      if (Date.now() - start > 10000 || Date.now() < start)
+        throw Error("GMO_TIMEOUT");
+      return { status: "HISTORY_MATCH", symbol } as const;
+    }
+    return { status: ambiguous ? "INCONCLUSIVE" : "NO_SAMPLE" } as const;
+  } catch (e) {
+    return {
+      status: "INCONCLUSIVE",
+      phase,
+      reason:
+        e instanceof Error && isExchangeCode(e.message)
+          ? e.message
+          : "INVALID_RESPONSE",
+    } as const;
+  }
+}
+
 // A nonempty first page already blocks the single-order pilot.
 export async function checkActiveOrders(
   symbol: "BTC" | "ETH",

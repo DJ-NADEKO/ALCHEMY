@@ -53,6 +53,7 @@ function compare(data: unknown, rows: Rows, now: number) {
       !new D(actual.available).eq(prior[0].available)
     )
       return "MISMATCH";
+    if (!new D(actual.total).eq(actual.available)) return "RESERVED";
     if (split.length > 1) return "UNSAFE";
     if (!split.length) {
       if (new D(actual.total).isZero()) zeroWithoutRecord = true;

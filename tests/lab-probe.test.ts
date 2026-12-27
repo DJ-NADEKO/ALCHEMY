@@ -216,6 +216,26 @@ test("probe rejects stale, incomplete, busy, mismatched and unsafe allocation", 
   s.snapshots[0].valuation.details.pop();
   assert.equal(await read(), "INCOMPLETE");
 });
+test("拘束中の残高はDBと一致しても合格にしない", async () => {
+  const s = state();
+  s.snapshots[0].valuation.details[0].available = "99";
+  const result = await probeAccount(
+    env,
+    async () => s,
+    async (url, init) =>
+      String(url).endsWith("/assets")
+        ? Response.json({
+            status: 0,
+            data: rows.map((r) =>
+              r.symbol === "JPY" ? { ...r, available: "99" } : r,
+            ),
+          })
+        : mock([])(url, init),
+    () => now,
+  );
+  assert.equal(comparisonOf(result), "RESERVED");
+  assert.equal(result.status, "REVIEW");
+});
 test("exchange and storage errors never expose raw errors or pass", async () => {
   for (const request of [
     async () => new Response("private", { status: 403 }),

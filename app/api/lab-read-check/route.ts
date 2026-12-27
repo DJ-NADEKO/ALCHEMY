@@ -1,5 +1,6 @@
 import { admin, session } from "../../../lib/session";
 import { probeAccount } from "../../../lib/portfolio/lab-probe";
+import { probeOrderHistory } from "../../../lib/portfolio/provider";
 
 export const runtime = "nodejs";
 const reply = (body: unknown, status: number) =>
@@ -10,9 +11,10 @@ const reply = (body: unknown, status: number) =>
 // POST triggers a same-origin check only. No writes to the portfolio, no service role.
 export async function POST(req: Request) {
   if (!(await admin())) return reply({}, 403);
+  const mode = req.headers.get("x-alchemy-check");
   if (
     req.headers.get("origin") !== new URL(req.url).origin ||
-    req.headers.get("x-alchemy-check") !== "read-only" ||
+    (mode !== "read-only" && mode !== "history") ||
     req.headers.has("transfer-encoding") ||
     (req.headers.get("content-length") ?? "0") !== "0"
   )
@@ -23,6 +25,10 @@ export async function POST(req: Request) {
     process.env.LAB_READ_CHECK !== "1"
   )
     return reply({ status: "DISABLED" }, 404);
+  if (mode === "history") {
+    const result = await probeOrderHistory(process.env, fetch);
+    return reply(result, result.status === "HISTORY_MATCH" ? 200 : 409);
+  }
   const result = await probeAccount(
     process.env,
     async () => {

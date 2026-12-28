@@ -1,6 +1,10 @@
 import { admin, session } from "../../../lib/session";
 import { probeAccount } from "../../../lib/portfolio/lab-probe";
-import { probeOrderHistory } from "../../../lib/portfolio/provider";
+import {
+  probeOrderHistory,
+  probeLookupAccess,
+} from "../../../lib/portfolio/provider";
+import { checkWindow } from "../../../lib/portfolio/lab-window";
 
 export const runtime = "nodejs";
 const reply = (body: unknown, status: number) =>
@@ -14,7 +18,7 @@ export async function POST(req: Request) {
   const mode = req.headers.get("x-alchemy-check");
   if (
     req.headers.get("origin") !== new URL(req.url).origin ||
-    (mode !== "read-only" && mode !== "history") ||
+    (mode !== "read-only" && mode !== "history" && mode !== "lookup") ||
     req.headers.has("transfer-encoding") ||
     (req.headers.get("content-length") ?? "0") !== "0"
   )
@@ -22,11 +26,21 @@ export async function POST(req: Request) {
   if (
     process.env.VERCEL_ENV !== "production" ||
     process.env.CI ||
-    process.env.LAB_READ_CHECK !== "1"
+    !checkWindow(process.env.LAB_READ_CHECK) ||
+    req.headers.get("host") !== "alchemy-lake-one.vercel.app"
   )
     return reply({ status: "DISABLED" }, 404);
-  if (mode === "history") {
-    const result = await probeOrderHistory(process.env, fetch);
+  if (mode === "history" || mode === "lookup") {
+    const env = {
+      GMO_API_KEY: process.env.GMO_API_KEY,
+      GMO_API_SECRET: process.env.GMO_API_SECRET,
+      GMO_READ_SCOPES: "fills,orders,lookup",
+    };
+    if (mode === "lookup") {
+      const result = await probeLookupAccess(env, fetch);
+      return reply(result, result.status === "LOOKUP_RESPONDED" ? 200 : 409);
+    }
+    const result = await probeOrderHistory(env, fetch);
     return reply(result, result.status === "HISTORY_MATCH" ? 200 : 409);
   }
   const result = await probeAccount(

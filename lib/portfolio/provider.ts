@@ -1,4 +1,4 @@
-import { createHmac, createHash } from "node:crypto";
+import { createHmac, createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   asset,
@@ -74,6 +74,51 @@ export async function privateRead(
   if (!Object.hasOwn(paths, q.unit) || !allowed.has(q.unit))
     throw Error("DISABLED");
   return readSigned(paths[q.unit], parameters(q), key, secret, request);
+}
+
+// No order creation, database write or caller-provided identifier.
+export async function probeLookupAccess(
+  env: Record<string, string | undefined>,
+  request: typeof fetch,
+) {
+  const key = env.GMO_API_KEY,
+    secret = env.GMO_API_SECRET;
+  const scopes = new Set(env.GMO_READ_SCOPES?.split(",").map((v) => v.trim()));
+  if (!key || !secret || !scopes.has("orders") || !scopes.has("lookup"))
+    return { status: "DISABLED" } as const;
+  const clientOrderId = randomUUID().replaceAll("-", "");
+  const results: Record<string, string> = {};
+  for (const [op, path] of [
+    ["orders", "/v1/orders"],
+    ["executions", paths.lookup],
+  ] as const) {
+    try {
+      const { data } = await readSigned(
+        path,
+        { clientOrderId },
+        key,
+        secret,
+        request,
+      );
+      if (!data || typeof data !== "object" || Array.isArray(data))
+        throw Error("GMO_RESPONSE");
+      if (!Object.keys(data).length) results[op] = "EMPTY_OBJECT";
+      else if ("list" in data && Array.isArray(data.list) && !data.list.length)
+        results[op] = "EMPTY_LIST";
+      else throw Error("GMO_RESPONSE");
+    } catch (e) {
+      return {
+        status: "INCONCLUSIVE",
+        results,
+        phase: op,
+        reason:
+          e instanceof Error && isExchangeCode(e.message)
+            ? e.message
+            : "INVALID_RESPONSE",
+      } as const;
+    }
+  }
+  return { status: "LOOKUP_RESPONDED", results } as const;
 }
 
 // Inspect only a real spot fill returned for this account. No caller-supplied ID.

@@ -3,7 +3,7 @@ import { useState } from "react";
 export default function Check() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("未実行");
-  async function check(mode: "read-only" | "history") {
+  async function check(mode: "read-only" | "history" | "lookup") {
     setBusy(true);
     setResult("検査中");
     try {
@@ -31,6 +31,12 @@ export default function Check() {
       </p>
       <button type="button" disabled={busy} onClick={() => check("history")}>
         過去の注文・約定を読み取り専用で照合
+      </button>
+      <p>
+        未使用の照会用IDで注文・約定のGET応答を確認します。注文は作成しません。実約定の照合や有効注文ゼロの証明には使えません。
+      </p>
+      <button type="button" disabled={busy} onClick={() => check("lookup")}>
+        注文・約定の参照経路を検査
       </button>
       <pre aria-live="polite">{result}</pre>
     </>

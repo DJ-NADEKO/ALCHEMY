@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
 import { admin } from "../../lib/session";
 import Check from "./check";
+import { checkWindow } from "../../lib/portfolio/lab-window";
 export const dynamic = "force-dynamic";
 export default async function Page() {
   if (
     process.env.VERCEL_ENV !== "production" ||
     process.env.CI ||
-    process.env.LAB_READ_CHECK !== "1" ||
+    !checkWindow(process.env.LAB_READ_CHECK) ||
     !(await admin())
   )
     notFound();

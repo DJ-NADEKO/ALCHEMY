@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { probeOrderHistory } from "../lib/portfolio/provider.ts";
+import {
+  probeOrderHistory,
+  probeLookupAccess,
+} from "../lib/portfolio/provider.ts";
+import { checkWindow } from "../lib/portfolio/lab-window.ts";
 const env = {
   GMO_API_KEY: "mock",
   GMO_API_SECRET: "mock",
@@ -16,6 +20,44 @@ const fill = {
   fee: "0",
   timestamp: "2026-01-01T00:00:00Z",
 };
+test("検査の許可は明示した参照範囲で最長30分", () => {
+  const now = Date.now();
+  const grant = "fills,orders,lookup:" + (now + 1800000);
+  assert.ok(checkWindow(grant, now));
+  for (const t of [now - 1, now + 1800000]) assert.ok(!checkWindow(grant, t));
+  for (const v of ["1", undefined, "0", "orders:" + now])
+    assert.ok(!checkWindow(v));
+});
+test("未使用IDでGETだけを検査し、空応答を照合成立として扱わない", async () => {
+  const urls: URL[] = [];
+  const r = await probeLookupAccess(env, async (url, init) => {
+    assert.equal(init?.method, "GET");
+    assert.equal(init.redirect, "error");
+    urls.push(new URL(String(url)));
+    return Response.json({
+      status: 0,
+      data: urls.length === 1 ? {} : { list: [] },
+    });
+  });
+  assert.deepEqual(
+    urls.map((u) => u.pathname),
+    ["/private/v1/orders", "/private/v1/executions"],
+  );
+  assert.match(urls[0].search, /^\?clientOrderId=[0-9a-f]{32}$/);
+  assert.equal(urls[0].search, urls[1].search);
+  assert.deepEqual(r, {
+    status: "LOOKUP_RESPONDED",
+    results: { orders: "EMPTY_OBJECT", executions: "EMPTY_LIST" },
+  });
+  let calls = 0;
+  const fail = await probeLookupAccess(env, async () => {
+    calls++;
+    return new Response("private", { status: 403 });
+  });
+  assert.equal(calls, 1);
+  assert.equal(fail.status, "INCONCLUSIVE");
+  assert.doesNotMatch(JSON.stringify(fail), /private|mock|clientOrderId/);
+});
 test("参照権限が揃わないと履歴照会を開始しない", async () => {
   for (const scopes of ["fills,lookup", "orders,lookup", "fills,orders"]) {
     let calls = 0;

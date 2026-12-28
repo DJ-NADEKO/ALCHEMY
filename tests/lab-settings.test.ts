@@ -40,6 +40,15 @@ test("おまかせで入力済みの枠を増やさず、既存条件は引き�
     onStop: "cancel",
   };
   assert.ok(labPolicy.safeParse(old).success);
+  assert.equal(
+    labPolicy.parse({ ...old, runtime: "continuous" }).runtime,
+    "continuous",
+  );
+  assert.equal(labPolicy.parse({ ...old, hours: 1 }).runtime, undefined);
+  assert.ok(
+    !labPolicy.safeParse({ ...old, runtime: "continuous", hours: 1 }).success,
+  );
+  assert.ok(!labPolicy.safeParse({ ...old, runtime: "unknown" }).success);
   for (const bad of [{ maxSpreadBps: 26 }, { ttlSeconds: 9 }, { hours: 25 }])
     assert.ok(!labPolicy.safeParse({ ...old, ...bad }).success);
 });

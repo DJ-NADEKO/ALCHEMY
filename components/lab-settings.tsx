@@ -13,7 +13,6 @@ const fields = [
   ["dailyCount", "日次注文件数上限", 1, 100],
   ["maxSpreadBps", "許容スプレッド（bp）", 1, 25],
   ["ttlSeconds", "指値の有効秒数", 10, 3600],
-  ["hours", "運用予定時間（時間）", 1, 24],
 ] as const;
 export function LabSettings({
   policy,
@@ -38,13 +37,14 @@ export function LabSettings({
     dailyCount: String(policy?.dailyCount ?? ""),
     maxSpreadBps: String(policy?.maxSpreadBps ?? 10),
     ttlSeconds: String(policy?.ttlSeconds ?? 30),
+    continuous: policy?.hours === undefined,
     hours: String(policy?.hours ?? 1),
   });
   const [v, set] = useState(initial);
   const [loading, wait] = useState(false);
   const [note, tell] = useState("");
   const [error, fail] = useState("");
-  function change(key: keyof typeof v, value: string) {
+  function change(key: keyof typeof v, value: string | boolean) {
     set({ ...v, [key]: value });
     edit();
     fail("");
@@ -79,7 +79,6 @@ export function LabSettings({
         symbol: pair.symbol,
         onStop: "cancel",
         ttlSeconds: v.ttlSeconds || "30",
-        hours: v.hours || "1",
       });
       tell(
         `${new Date(pair.at).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo" })} JST ｜ ${pair.summary}。候補は ${pair.symbol}。内容を確認して保存してください。`,
@@ -99,12 +98,13 @@ export function LabSettings({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
+    const { continuous, hours, ...values } = v;
     const result = labPolicy.safeParse({
-      ...v,
+      ...values,
       dailyCount: Number(v.dailyCount),
       maxSpreadBps: Number(v.maxSpreadBps),
       ttlSeconds: Number(v.ttlSeconds),
-      hours: Number(v.hours),
+      ...(continuous ? { runtime: "continuous" } : { hours: Number(hours) }),
     });
     if (!result.success) {
       fail(
@@ -210,9 +210,39 @@ export function LabSettings({
               </select>
             </label>
           </div>
+          <label>
+            運用時間
+            <select
+              name="runtime"
+              value={v.continuous ? "continuous" : "timed"}
+              onChange={(e) =>
+                change("continuous", e.target.value === "continuous")
+              }
+            >
+              <option value="continuous">常時（サーバー稼働中・24時間）</option>
+              <option value="timed">時間指定</option>
+            </select>
+          </label>
+          {!v.continuous && (
+            <label>
+              運用予定時間（時間）
+              <input
+                required
+                type="number"
+                name="hours"
+                min="1"
+                max="24"
+                value={v.hours}
+                onChange={(e) => change("hours", e.target.value)}
+              />
+            </label>
+          )}
+          <p className="stamp">
+            常時運用では毎時判断します。停止中の発注は遡りません。初回の実注文は別途承認した1件までです。
+          </p>
           <p className="stamp">
             1 bp は 0.01%。初期案は10
-            bp・30秒・1時間です。指値の秒数は取消判断までの時間で、取消完了を保証しません。日次の区切りは日本時間0時です。
+            bp・30秒です。指値の秒数は取消判断までの時間で、取消完了を保証しません。日次の区切りは日本時間0時です。
           </p>
           {error && (
             <p role="alert" className="down">

@@ -16,7 +16,9 @@ export const labPolicy = z
     maxSpreadBps: z.number().int().min(1).max(25).optional(),
     ttlSeconds: z.number().int().min(10).max(3600).optional(),
     hours: z.number().int().min(1).max(24).optional(),
+    runtime: z.literal("continuous").optional(),
   })
+  .refine((p) => !p.runtime || p.hours === undefined)
   .refine(
     ({ orderLimit, budget, dailyAmount }) =>
       new Decimal(orderLimit).lte(budget) &&

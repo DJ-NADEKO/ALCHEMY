@@ -221,14 +221,33 @@ export async function checkActiveOrders(
     (symbol !== "BTC" && symbol !== "ETH")
   )
     throw Error("DISABLED");
-  const { data } = await readSigned(
+  let { data } = await readSigned(
     "/v1/activeOrders",
     { symbol, page: "1", count: "1" },
     key,
     secret,
     request,
   );
-  // Report only fixed categories. Missing fields never prove an empty order book.
+  let expected = 1;
+  // An empty object is ambiguous. Re-query page one using the documented
+  // default page size. Only an explicit empty first page can establish EMPTY.
+  if (
+    data &&
+    typeof data === "object" &&
+    !Array.isArray(data) &&
+    !Object.keys(data).length
+  ) {
+    expected = 100;
+    data = (
+      await readSigned(
+        "/v1/activeOrders",
+        { symbol, page: "1" },
+        key,
+        secret,
+        request,
+      )
+    ).data;
+  }
   if (!data || typeof data !== "object" || Array.isArray(data))
     throw Error("GMO_RESPONSE_DATA");
   if (!Object.keys(data).length) throw Error("GMO_RESPONSE_EMPTY_OBJECT");
@@ -243,7 +262,7 @@ export async function checkActiveOrders(
   if (!Array.isArray(data.list)) throw Error("GMO_RESPONSE_LIST");
   if (!("currentPage" in data.pagination) || data.pagination.currentPage !== 1)
     throw Error("GMO_RESPONSE_PAGE");
-  if (!("count" in data.pagination) || data.pagination.count !== 1)
+  if (!("count" in data.pagination) || data.pagination.count !== expected)
     throw Error("GMO_RESPONSE_COUNT");
   return data.list.length ? "PENDING" : "EMPTY";
 }

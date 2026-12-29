@@ -62,7 +62,12 @@ test("BTCの空オブジェクトはETHの独立照会を妨げず、両方と�
       },
       () => now,
     );
-    assert.deepEqual(symbols, ["BTC", "ETH"]);
+    assert.deepEqual(symbols, [
+      "BTC",
+      "BTC",
+      "ETH",
+      ...(eth === "EMPTY_OBJECT_UNVERIFIED" ? ["ETH"] : []),
+    ]);
     assert.equal(result.status, "INCONCLUSIVE");
     assert.ok("activeOrders" in result);
     assert.deepEqual(result.activeOrders, {
@@ -70,6 +75,39 @@ test("BTCの空オブジェクトはETHの独立照会を妨げず、両方と�
       ETH: eth,
     });
     assert.equal(result.phase, eth === "UNVERIFIED" ? "ETH" : "BTC");
+  }
+});
+test("空オブジェクトの再照会は明示的な先頭ページだけを採用", async () => {
+  for (const pending of [true, false]) {
+    const log: string[] = [];
+    const r = await probeAccount(
+      env,
+      async () => state(),
+      async (url, init) => {
+        const u = new URL(String(url));
+        if (!u.pathname.endsWith("/activeOrders")) return mock([])(url, init);
+        assert.equal(init?.method, "GET");
+        log.push(u.search);
+        return Response.json({
+          status: 0,
+          data: u.searchParams.has("count")
+            ? {}
+            : {
+                pagination: { currentPage: 1, count: 100 },
+                list: pending ? [{}] : [],
+              },
+        });
+      },
+      () => now,
+    );
+    assert.equal(r.status, pending ? "REVIEW" : "CHECKED");
+    assert.deepEqual(
+      log,
+      ["BTC", "ETH"].flatMap((s) => [
+        "?symbol=" + s + "&page=1&count=1",
+        "?symbol=" + s + "&page=1",
+      ]),
+    );
   }
 });
 test("未決注文の認証拒否時も配分を照合し、同じ拒否を再試行しない", async () => {
